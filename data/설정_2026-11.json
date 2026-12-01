@@ -2,7 +2,7 @@
  "app": "storeLedger",
  "version": 1,
  "month": "2026-11",
- "savedAt": "2026-11-30T05:33:24.117672Z",
+ "savedAt": "2026-12-01T08:30:05.733255Z",
  "nameMap": {},
  "capacity": {
   "단지": {
@@ -334,12 +334,12 @@
       "price": null
      },
      "K": {
-      "qty": 59620,
+      "qty": 59621,
       "price": 1303.6029949741899,
       "priceSrc": "직접 입력"
      },
      "D": {
-      "qty": 200964,
+      "qty": 200914,
       "price": 1676.1054040609629,
       "priceSrc": "직접 입력"
      }
@@ -400,14 +400,6 @@
       "auto": false
      },
      {
-      "id": "adj1101",
-      "date": "2026-11-01",
-      "fuel": "D",
-      "qty": 4560,
-      "price": null,
-      "type": "adj"
-     },
-     {
       "id": "lloygul",
       "date": "2026-11-24",
       "fuel": "D",
@@ -430,6 +422,24 @@
       "date": "2026-11-26",
       "fuel": "D",
       "qty": 62000,
+      "price": 1773,
+      "type": "buy",
+      "auto": false
+     },
+     {
+      "id": "sd1127d",
+      "date": "2026-11-27",
+      "fuel": "D",
+      "qty": 30000,
+      "price": 1773,
+      "type": "buy",
+      "auto": false
+     },
+     {
+      "id": "sd1129d",
+      "date": "2026-11-29",
+      "fuel": "D",
+      "qty": 30000,
       "price": 1773,
       "type": "buy",
       "auto": false
