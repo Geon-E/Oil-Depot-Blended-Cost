@@ -68,6 +68,7 @@ header.top {
 .top-inner { max-width: 1680px; margin: 0 auto; padding: 12px 20px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
 .brand { font-weight: 700; font-size: 16px; letter-spacing: -0.01em; margin-right: auto; }
 .brand small { font-weight: 500; color: var(--text-3); margin-left: 8px; font-size: 13px; }
+#monthLabel select { margin-left: 10px; font-size: 14px; font-weight: 700; padding: 4px 8px; border-radius: 8px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 a.btn { text-decoration: none; display: inline-block; }
 button, .btn {
@@ -236,7 +237,7 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
 <body>
 <header class="top">
   <div class="top-inner">
-    <div class="brand">저장소 복합단가 관리<small id="monthLabel"></small></div>
+    <div class="brand">저장소 복합단가 관리<span id="monthLabel"></span></div>
     <div class="actions">
       <button id="btnAdd">원본 추가</button>
       <button id="btnLoadJson">설정·전월마감 불러오기</button>
@@ -670,7 +671,8 @@ const prevMonth = (m) => { const [y, mo] = m.split('-').map(Number); return mo =
 // ---------- 상태 ----------
 const state = {
   month: null,
-  parsed: {},          // site -> {fileName, days, errors, dropped}
+  store: {},           // site -> month -> {fileName, days, ...} (모든 달)
+  parsed: {},          // 선택한 달만: site -> {...}
   cfg: loadLocal() || { months: {}, nameMap: {}, capacity: JSON.parse(JSON.stringify(DEFAULT_CAP)) },
   tab: 'dash',
   sub: {},             // site -> 'ledger'|'in'|'out'
@@ -691,8 +693,8 @@ const SITE_DEFAULTS = {"version":"2026-11-v3","months":{"2026-11":{"안동북부
   saveLocal();
 })();
 
-function monthCfg(site) {
-  const m = state.month;
+function monthCfg(site) { return monthCfgFor(state.month, site); }
+function monthCfgFor(m, site) {
   state.cfg.months[m] ??= {};
   state.cfg.months[m][site] ??= { opening: {}, entries: [] };
   return state.cfg.months[m][site];
@@ -770,14 +772,16 @@ async function loadRemote() {
         (bySite[p.site] ??= []).push(p);
       } catch (e) { errs.push(`${it.name}: ${e.message}`); }
     }));
-    // 같은 저장소 파일이 여러 개면 가장 최근 월 기준으로, 날짜가 겹치면 더 최신 파일 값 사용
+    // 저장소·월별로 묶고, 같은 달 파일이 여러 개면 날짜가 겹칠 때 더 최신 파일 값 사용
     for (const [site, ps] of Object.entries(bySite)) {
-      const mon = ps.map((p) => p.month).sort().at(-1);
-      const cur = ps.filter((p) => p.month === mon).sort((a, b) => (a.days.at(-1)?.date || '').localeCompare(b.days.at(-1)?.date || ''));
-      const days = new Map();
-      cur.forEach((p) => p.days.forEach((d) => days.set(d.date, d)));
-      const last = cur.at(-1);
-      state.parsed[site] = { ...last, days: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)), fileName: cur.map((p) => p.fileName).join(', '), source: 'github', dropped: cur.flatMap((p) => p.dropped || []) };
+      const months = [...new Set(ps.map((p) => p.month))];
+      for (const mon of months) {
+        const cur = ps.filter((p) => p.month === mon).sort((a, b) => (a.days.at(-1)?.date || '').localeCompare(b.days.at(-1)?.date || ''));
+        const days = new Map();
+        cur.forEach((p) => p.days.forEach((d) => days.set(d.date, d)));
+        const last = cur.at(-1);
+        (state.store[site] ??= {})[mon] = { ...last, days: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)), fileName: cur.map((p) => p.fileName).join(', '), source: 'github', dropped: cur.flatMap((p) => p.dropped || []) };
+      }
     }
     // 설정 파일: 가장 최근에 저장된 것 하나 적용 (이미 적용한 것이면 건너뜀)
     let settingsName = null;
@@ -792,8 +796,8 @@ async function loadRemote() {
       const key = `${best.name}|${best.d.savedAt || ''}`;
       if (state.cfg.remoteSettingsKey !== key) { applySettingsData(best.d); state.cfg.remoteSettingsKey = key; }
     }
-    pickStateMonth();
-    for (const site of Object.keys(state.parsed)) syncEntries(site);
+    chooseMonth(state.userMonth);
+    syncAll();
     saveParsed();
     recompute();
     saveLocal();
@@ -808,20 +812,22 @@ async function handleFiles(list) {
   const files = [...list];
   if (!files.length) return;
   const msgs = [];
+  let lastMonth = null;
   for (const f of files) {
     try {
       const p = parseBuffer(await f.arrayBuffer(), f.name);
       if (!p) { msgs.push(`${f.name}: 저장소를 알 수 없음`); continue; }
       p.source = 'local';
-      state.parsed[p.site] = p;
-      msgs.push(`${p.site} ${p.days.length}일 읽음 (이 PC에만 반영)`);
+      (state.store[p.site] ??= {})[p.month] = p;
+      lastMonth = p.month;
+      msgs.push(`${p.site} ${p.month.slice(5)}월 ${p.days.length}일 읽음 (이 PC에만 반영)`);
     } catch (e) {
       console.error(e);
       msgs.push(`${f.name}: 읽기 실패 (${e.message})`);
     }
   }
-  pickStateMonth();
-  for (const site of Object.keys(state.parsed)) syncEntries(site);
+  chooseMonth(lastMonth || state.month);
+  syncAll();
   saveParsed();
   recompute();
   saveLocal();
@@ -830,76 +836,89 @@ async function handleFiles(list) {
 }
 
 // 원본 입고가 있는데 입력 행이 없으면 자동으로 행 추가
-function syncEntries(site) {
-  const p = state.parsed[site];
-  if (!p || p.month !== state.month) return;
-  const mc = monthCfg(site);
+function syncAll() {
+  for (const site of Object.keys(state.store)) for (const m of Object.keys(state.store[site])) syncEntries(site, m);
+}
+function syncEntries(site, month = state.month) {
+  const p = state.store[site]?.[month];
+  if (!p) return;
+  const mc = monthCfgFor(month, site);
   for (const d of p.days) for (const f of C.FUELS) {
     const srcIn = d.inv[f]?.in || 0;
     if (!srcIn) continue;
     if (mc.entries.some((e) => e.date === d.date && e.fuel === f)) continue;
     mc.entries.push({ id: uid(), date: d.date, fuel: f, qty: srcIn, price: null, type: 'buy', auto: true });
   }
-  // 기초재고 기본값: 원본 첫날 전일재고
+  // 기초재고: 전월 자료가 있으면 비워 두고 계산 때 전월 마감을 자동으로 이어받음.
+  // 전월 자료가 없는 첫 달만 원본 첫날 전일재고(·기본 단가)로 채움
   const first = p.days[0];
-  if (first) for (const f of C.FUELS) {
+  if (first && !state.store[site]?.[prevMonth(month)]) for (const f of C.FUELS) {
     mc.opening[f] ??= { qty: null, price: null };
     const o = mc.opening[f];
-    const carried = state.cfg.closings?.[prevMonth(state.month)]?.[site]?.[f];
-    if (o.qty == null) o.qty = carried?.qty ?? (first.inv[f] ? first.inv[f].prev ?? 0 : null);
+    if (o.qty == null) o.qty = first.inv[f] ? first.inv[f].prev ?? 0 : null;
     if (o.price == null) {
-      const pr = carried?.price ?? DEFAULT_OPENING_PRICE[state.month]?.[site]?.[f];
-      if (pr != null) { o.price = pr; o.priceSrc = carried?.price != null ? '전월 마감 자동' : '기존 관리파일'; }
+      const pr = DEFAULT_OPENING_PRICE[month]?.[site]?.[f];
+      if (pr != null) { o.price = pr; o.priceSrc = '기존 관리파일'; }
     }
   }
 }
 
-function pickStateMonth() {
-  const months = Object.values(state.parsed).map((p) => p.month).filter(Boolean);
-  const cnt = {}; months.forEach((m) => (cnt[m] = (cnt[m] || 0) + 1));
-  state.month = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+// 월별 조회: state.store[저장소][월]에 모든 달을 두고, 선택한 달만 state.parsed로 보여줌
+function allMonths() { return [...new Set(Object.values(state.store).flatMap((o) => Object.keys(o)))].sort(); }
+function chooseMonth(prefer) {
+  const ms = allMonths();
+  state.month = prefer && ms.includes(prefer) ? prefer : ms.at(-1) || null;
+  state.parsed = {};
+  for (const s of SITES) { const p = state.store[s]?.[state.month]; if (p) state.parsed[s] = p; }
 }
 // 올린 원본(읽어낸 값)을 이 브라우저에 기억 → 다음에 열면 바로 대시보드
-const PARSED_KEY = 'storeLedger.parsed.v1';
+const PARSED_KEY = 'storeLedger.store.v2';
 function saveParsed() {
-  try {
-    const slim = {};
-    for (const [s, p] of Object.entries(state.parsed)) slim[s] = { ...p, loadedAt: p.loadedAt || new Date().toISOString() };
-    localStorage.setItem(PARSED_KEY, JSON.stringify(slim));
-  } catch { /* 저장 불가 환경 */ }
+  try { localStorage.setItem(PARSED_KEY, JSON.stringify(state.store)); } catch { /* 저장 불가 환경 */ }
 }
 function loadParsed() {
-  try { const v = localStorage.getItem(PARSED_KEY); if (v) state.parsed = JSON.parse(v); } catch { state.parsed = {}; }
+  try { const v = localStorage.getItem(PARSED_KEY); if (v) state.store = JSON.parse(v); } catch { state.store = {}; }
 }
 
 function recompute() {
-  state.ledgers = {};
+  state.ledgers = {}; state.openInfo = {};
   if (!state.month) return;
   for (const site of SITES) {
-    const p = state.parsed[site];
-    if (!p || p.month !== state.month) continue;
-    const mc = monthCfg(site);
-    const receipts = mc.entries.filter((e) => e.type === 'buy').map((e) => ({ date: e.date, fuel: e.fuel, qty: +e.qty || 0, price: e.price }));
-    const adj = {};
-    mc.entries.filter((e) => e.type === 'adj').forEach((e) => { const k = `${e.date}|${e.fuel}`; adj[k] = (adj[k] || 0) + (+e.qty || 0); });
-    const opening = {};
-    for (const f of C.FUELS) opening[f] = { qty: mc.opening[f]?.qty ?? null, price: mc.opening[f]?.price ?? null };
-    const L = C.computeLedger(p.days, opening, receipts, adj, state.cfg.nameMap);
-    // 유종 표시 여부: 재고·입출고가 하나라도 있으면
-    const active = C.FUELS.filter((f) => L.rows.some((r) => r.fuel === f && (r.openQty || r.inQty || r.outQty || r.closeQty)));
-    state.ledgers[site] = { ...L, active, days: p.days };
-    // 이번 달 마감값을 기억 → 다음 달 기초값으로 자동 이월
-    state.cfg.closings ??= {};
-    state.cfg.closings[state.month] ??= {};
-    const cl = { date: p.days.at(-1)?.date };
-    for (const f of C.FUELS) cl[f] = { qty: L.closing[f].qty, price: L.closing[f].price };
-    state.cfg.closings[state.month][site] = cl;
+    const months = Object.keys(state.store[site] || {}).sort();
+    let prevClose = null, prevM = null;
+    for (const m of months) {
+      if (m > state.month) break;
+      const p = state.store[site][m];
+      const mc = monthCfgFor(m, site);
+      const receipts = mc.entries.filter((e) => e.type === 'buy').map((e) => ({ date: e.date, fuel: e.fuel, qty: +e.qty || 0, price: e.price }));
+      const adj = {};
+      mc.entries.filter((e) => e.type === 'adj').forEach((e) => { const k = `${e.date}|${e.fuel}`; adj[k] = (adj[k] || 0) + (+e.qty || 0); });
+      // 기초값: 직접 넣은 값 → 없으면 바로 전월 마감 자동
+      const carry = prevM && prevM === prevMonth(m) ? prevClose : null;
+      const opening = {}, info = {};
+      for (const f of C.FUELS) {
+        const o = mc.opening[f] || {};
+        const c = carry?.[f];
+        opening[f] = { qty: o.qty ?? c?.qty ?? null, price: o.price ?? c?.price ?? null };
+        info[f] = { auto: o.qty == null && o.price == null && !!c, src: o.price != null ? (o.priceSrc || '직접 입력') : c?.price != null ? '전월 마감 자동' : '' };
+      }
+      const L = C.computeLedger(p.days, opening, receipts, adj, state.cfg.nameMap);
+      prevClose = L.closing; prevM = m;
+      if (m !== state.month) continue;
+      // 유종 표시 여부: 재고·입출고가 하나라도 있으면
+      const active = C.FUELS.filter((f) => L.rows.some((r) => r.fuel === f && (r.openQty || r.inQty || r.outQty || r.closeQty)));
+      state.ledgers[site] = { ...L, active, days: p.days, opening };
+      state.openInfo[site] = info;
+    }
   }
 }
 
 // ---------- 렌더 ----------
 function render() {
-  $('#monthLabel').textContent = state.month ? `${state.month.replace('-', '년 ')}월` : '';
+  const ms = allMonths();
+  $('#monthLabel').innerHTML = state.month ? `<select id="monthSel" aria-label="조회 월">${ms.map((m) => `<option value="${m}"${m === state.month ? ' selected' : ''}>${m.replace('-', '년 ')}월</option>`).join('')}</select>` : '';
+  const sel = $('#monthSel');
+  if (sel) sel.onchange = () => { state.userMonth = sel.value; chooseMonth(sel.value); syncAll(); recompute(); saveLocal(); render(); toast(`${sel.value.replace('-', '년 ')}월 자료를 표시합니다`); };
   const loaded = Object.keys(state.ledgers);
   $('#btnSaveJson').disabled = !state.month;
   $('#btnExcel').disabled = !loaded.length;
@@ -975,7 +994,7 @@ function dashBody() {
   const fileCards = SITES.map((s) => {
     const p = state.parsed[s];
     if (!p) return `<div class="file missing"><div class="site">${s}</div><div class="meta">원본 없음</div></div>`;
-    const off = p.month !== state.month ? ` · <span class="badge warn">${p.month} 자료</span>` : '';
+    const off = '';
     const src = p.source === 'github' ? ' <span class="badge ok">GitHub</span>' : p.source === 'local' ? ' <span class="badge warn">이 PC만</span>' : '';
     const last = p.days.at(-1)?.date;
     return `<div class="file"><div class="site">${s}${src}${off}</div>
@@ -1194,16 +1213,18 @@ function outflowHTML(site, L) {
 
 function openingBox(site, L) {
   const mc = monthCfg(site);
-  const fuels = C.FUELS.filter((f) => L.active.includes(f) || (mc.opening[f]?.qty || 0) > 0);
+  const eff = L.opening || {};
+  const info = state.openInfo[site] || {};
+  const fuels = C.FUELS.filter((f) => L.active.includes(f) || (eff[f]?.qty || 0) > 0);
   const cells = (fuels.length ? fuels : ['K', 'D']).map((f) => {
-    const o = mc.opening[f] || {};
+    const o = { ...(eff[f] || {}), priceSrc: info[f]?.src };
     const need = (o.qty || 0) > 0 && !(o.price > 0);
     return `<div class="ob-item"><span class="inline"><span class="dot" style="background:${FUEL_VAR[f]}"></span><b>${FUEL_NAME[f]}</b></span>
       <label>기초재고 <input type="number" data-open="${site}|${f}|qty" value="${o.qty ?? ''}" aria-label="${FUEL_NAME[f]} 기초재고">L</label>
       <label>기초단가 <input type="number" step="0.0001" data-open="${site}|${f}|price" value="${o.price ?? ''}" class="${need ? 'need' : ''}" placeholder="원/L" aria-label="${FUEL_NAME[f]} 기초단가">원</label>
       <span class="hint">${need ? '<span class="badge crit">⚠ 기초단가를 입력하세요</span>' : esc(o.priceSrc || (o.price > 0 ? '직접 입력' : ''))}</span></div>`;
   }).join('');
-  return `<div class="openbox"><div class="ob-title">${state.month.replace('-', '년 ')}월 기초값 <span class="hint">(전월 말 재고와 복합단가)</span></div>${cells}</div>`;
+  return `<div class="openbox"><div class="ob-title">${state.month.replace('-', '년 ')}월 기초값 <span class="hint">(전월 말 재고와 복합단가. 전월 자료가 있으면 자동으로 이어받고, 직접 넣으면 그 값을 씀)</span></div>${cells}</div>`;
 }
 
 // --- 설정 ---
@@ -1215,8 +1236,8 @@ function settingsHTML() {
     return `<div style="margin-bottom:16px"><h3 style="font-size:14px;margin:0 0 8px">${s}</h3>
       <div class="grid-form"><span class="h">유종</span><span class="h">기초재고(L)</span><span class="h">기초단가(원/L)</span><span class="h">탱크용량(L)</span>
       ${C.FUELS.map((f) => `<span class="inline"><span class="dot" style="background:${FUEL_VAR[f]}"></span>${FUEL_NAME[f]}</span>
-        <input type="number" data-open="${s}|${f}|qty" value="${mc.opening[f]?.qty ?? ''}" aria-label="${s} ${FUEL_NAME[f]} 기초재고">
-        <input type="number" step="0.0001" data-open="${s}|${f}|price" value="${mc.opening[f]?.price ?? ''}" class="${(mc.opening[f]?.qty > 0 && !(mc.opening[f]?.price > 0)) ? 'need' : ''}" aria-label="${s} ${FUEL_NAME[f]} 기초단가">
+        <input type="number" data-open="${s}|${f}|qty" value="${state.ledgers[s]?.opening?.[f]?.qty ?? ''}" aria-label="${s} ${FUEL_NAME[f]} 기초재고">
+        <input type="number" step="0.0001" data-open="${s}|${f}|price" value="${state.ledgers[s]?.opening?.[f]?.price ?? ''}" class="${(state.ledgers[s]?.opening?.[f]?.qty > 0 && !(state.ledgers[s]?.opening?.[f]?.price > 0)) ? 'need' : ''}" aria-label="${s} ${FUEL_NAME[f]} 기초단가">
         <input type="number" data-cap="${s}|${f}" value="${state.cfg.capacity[s]?.[f] ?? ''}" aria-label="${s} ${FUEL_NAME[f]} 탱크용량">`).join('')}
       </div></div>`;
   }).join('');
@@ -1447,7 +1468,7 @@ async function loadJsonFile(f) {
     const d = JSON.parse(await f.text());
     if (d.app !== 'storeLedger') throw new Error('이 프로그램에서 저장한 파일이 아닙니다');
     const msg = applySettingsData(d);
-    if (state.month) for (const s of Object.keys(state.parsed)) syncEntries(s);
+    if (state.month) syncAll();
     recompute(); saveLocal(); render();
     toast(msg || '설정을 불러왔습니다');
   } catch (err) { toast('불러오기 실패: ' + err.message); }
@@ -1484,7 +1505,7 @@ $('#btnLegacy').onclick = async () => {
   for (const s of sites) {
     const L = state.ledgers[s];
     const mc = monthCfg(s);
-    const out = LegacyXL.buildWorkbook(s, L, mc.opening, state.cfg.capacity[s] || {});
+    const out = LegacyXL.buildWorkbook(s, L, L.opening || mc.opening, state.cfg.capacity[s] || {});
     download(`★저장소복합단가_${s}_${yymm}.xlsx`, new Blob([out.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     await new Promise((r) => setTimeout(r, 700)); // 브라우저가 연속 다운로드를 막지 않도록 간격
   }
@@ -1741,8 +1762,8 @@ $('#btnExcel').onclick = () => {
 state.tab = tabFromHash() || state.tab;
 try { state.ledgerView = localStorage.getItem('storeLedger.view') || 'side'; } catch { state.ledgerView = 'side'; }
 loadParsed();
-pickStateMonth();
-if (state.month) { for (const site of Object.keys(state.parsed)) syncEntries(site); recompute(); }
+chooseMonth(null); // 열 때는 항상 최신 달, 월을 고르면 그 세션 동안 유지
+if (state.month) { syncAll(); recompute(); }
 render();
 loadRemote();
 })();
