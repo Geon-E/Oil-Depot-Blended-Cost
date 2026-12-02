@@ -784,10 +784,22 @@ async function loadRemote() {
       }
     }
     // 설정 파일: 가장 최근에 저장된 것 하나 적용 (이미 적용한 것이면 건너뜀)
-    let settingsName = null;
+    let settingsName = null, histCount = 0;
     const cfgs = [];
     for (const it of jsons) {
-      try { const d = JSON.parse(new TextDecoder().decode(await fetchBuf(it))); if (d.app === 'storeLedger') cfgs.push({ d, name: it.name }); } catch { /* 무시 */ }
+      try {
+        const d = JSON.parse(new TextDecoder().decode(await fetchBuf(it)));
+        if (d.app === 'storeLedger') cfgs.push({ d, name: it.name });
+        // 예전 관리 파일에서 가져온 과거 달: 원본 자료가 없는 달에만 채움
+        else if (d.app === 'storeLedgerHistory' && d.site) {
+          histCount++;
+          for (const [m, M] of Object.entries(d.months || {})) {
+            const cur = state.store[d.site]?.[m];
+            if (cur && cur.source !== 'history') continue;
+            (state.store[d.site] ??= {})[m] = { site: d.site, month: m, days: M.days, rows: M.rows, opening: M.opening, closing: M.closing, fileName: `기존 관리파일 (${d.source})`, source: 'history' };
+          }
+        }
+      } catch { /* 무시 */ }
     }
     cfgs.sort((a, b) => String(a.d.savedAt || '').localeCompare(String(b.d.savedAt || '')));
     const best = cfgs.at(-1);
@@ -801,7 +813,7 @@ async function loadRemote() {
     saveParsed();
     recompute();
     saveLocal();
-    state.remote = { status: 'ok', at: new Date(), sheets: sheets.length, settingsName, errs };
+    state.remote = { status: 'ok', at: new Date(), sheets: sheets.length, settingsName, histCount, errs };
   } catch (e) {
     state.remote = { status: 'error', error: e.message };
   }
@@ -874,7 +886,11 @@ function chooseMonth(prefer) {
 // 올린 원본(읽어낸 값)을 이 브라우저에 기억 → 다음에 열면 바로 대시보드
 const PARSED_KEY = 'storeLedger.store.v2';
 function saveParsed() {
-  try { localStorage.setItem(PARSED_KEY, JSON.stringify(state.store)); } catch { /* 저장 불가 환경 */ }
+  try {
+    const slim = {};
+    for (const [site, ms] of Object.entries(state.store)) for (const [m, p] of Object.entries(ms)) if (p.source !== 'history') (slim[site] ??= {})[m] = p;
+    localStorage.setItem(PARSED_KEY, JSON.stringify(slim));
+  } catch { /* 저장 불가 환경 */ }
 }
 function loadParsed() {
   try { const v = localStorage.getItem(PARSED_KEY); if (v) state.store = JSON.parse(v); } catch { state.store = {}; }
@@ -889,6 +905,16 @@ function recompute() {
     for (const m of months) {
       if (m > state.month) break;
       const p = state.store[site][m];
+      if (p.source === 'history') {
+        const rows = p.rows.map((r) => ({ ...r, outflows: r.outflows.map((o) => ({ ...o, name: state.cfg.nameMap[o.rawName] || o.rawName })) }));
+        const closing = {}; C.FUELS.forEach((f) => (closing[f] = p.closing?.[f] || { qty: 0, price: null }));
+        prevClose = closing; prevM = m;
+        if (m !== state.month) continue;
+        const active = C.FUELS.filter((f) => rows.some((r) => r.fuel === f && (r.openQty || r.inQty || r.outQty || r.closeQty)));
+        state.ledgers[site] = { rows, issues: [], closing, active, days: p.days, opening: p.opening || {}, history: true };
+        state.openInfo[site] = Object.fromEntries(C.FUELS.map((f) => [f, { src: '기존 관리파일' }]));
+        continue;
+      }
       const mc = monthCfgFor(m, site);
       const receipts = mc.entries.filter((e) => e.type === 'buy').map((e) => ({ date: e.date, fuel: e.fuel, qty: +e.qty || 0, price: e.price }));
       const adj = {};
@@ -922,7 +948,9 @@ function render() {
   const loaded = Object.keys(state.ledgers);
   $('#btnSaveJson').disabled = !state.month;
   $('#btnExcel').disabled = !loaded.length;
-  $('#btnLegacy').disabled = !loaded.length;
+  const histView = Object.values(state.ledgers).some((L) => L.history);
+  $('#btnLegacy').disabled = !loaded.length || histView;
+  $('#btnLegacy').title = histView ? '기존 관리파일에서 가져온 달은 원래 관리파일을 그대로 쓰세요' : '예전 ★저장소복합단가 관리 파일 양식(날짜별 시트, 수식 포함)으로 저장소별 파일';
   renderTabs();
   const m = $('#main');
   if (state.tab === 'dash') m.innerHTML = dashHTML();
@@ -976,7 +1004,7 @@ function remoteBar() {
   const locals = Object.values(state.parsed).filter((p) => p.source === 'local').map((p) => p.site);
   let txt;
   if (r.status === 'loading') txt = '<span class="badge warn">불러오는 중</span> GitHub 저장소 data 폴더에서 원본·설정을 읽고 있습니다…';
-  else if (r.status === 'ok') txt = `<span class="badge ok">✓ 공유 자료</span> GitHub data 폴더에서 원본 ${r.sheets}개${r.settingsName ? '·설정 1개' : ''}를 불러왔습니다 (${r.at.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })})${r.errs?.length ? ` · <span class="badge crit" title="${esc(r.errs.join('\n'))}">읽기 실패 ${r.errs.length}</span>` : ''}`;
+  else if (r.status === 'ok') txt = `<span class="badge ok">✓ 공유 자료</span> GitHub data 폴더에서 원본 ${r.sheets}개${r.histCount ? `·기존 관리파일 ${r.histCount}개` : ''}${r.settingsName ? '·설정 1개' : ''}를 불러왔습니다 (${r.at.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })})${r.errs?.length ? ` · <span class="badge crit" title="${esc(r.errs.join('\n'))}">읽기 실패 ${r.errs.length}</span>` : ''}`;
   else if (r.status === 'error') txt = `<span class="badge crit">⚠ 불러오기 실패</span> ${esc(r.error)}`;
   else txt = '';
   const localNote = locals.length ? `<div class="hint" style="margin-top:6px">⚠ ${locals.join(', ')}: 이 PC에서 직접 올린 원본이라 다른 PC에는 안 보입니다. 모두가 보게 하려면 GitHub data 폴더에 올리세요.</div>` : '';
@@ -995,10 +1023,10 @@ function dashBody() {
     const p = state.parsed[s];
     if (!p) return `<div class="file missing"><div class="site">${s}</div><div class="meta">원본 없음</div></div>`;
     const off = '';
-    const src = p.source === 'github' ? ' <span class="badge ok">GitHub</span>' : p.source === 'local' ? ' <span class="badge warn">이 PC만</span>' : '';
+    const src = p.source === 'github' ? ' <span class="badge ok">GitHub</span>' : p.source === 'history' ? ' <span class="badge ok">기존 관리파일</span>' : p.source === 'local' ? ' <span class="badge warn">이 PC만</span>' : '';
     const last = p.days.at(-1)?.date;
     return `<div class="file"><div class="site">${s}${src}${off}</div>
-      <div class="upto">${last ? `${md(last)}(${dow(last)})까지` : '자료 없음'}${last ? `<small>${agoText(last)}</small>` : ''}</div>
+      <div class="upto">${last ? `${md(last)}(${dow(last)})까지` : '자료 없음'}${last && state.month === allMonths().at(-1) ? `<small>${agoText(last)}</small>` : ''}</div>
       <div class="meta" title="${esc(p.fileName)}">${esc(p.fileName)}</div>
       ${p.source === 'local' && p.loadedAt ? `<div class="meta">이 PC에서 올린 시각 ${new Date(p.loadedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>` : ''}</div>`;
   }).join('');
@@ -1028,7 +1056,7 @@ function dashBody() {
     const outSum = fuels.map((f) => `${FUEL_NAME[f]} ${fmt(L.rows.filter((x) => x.fuel === f).reduce((a, x) => a + x.outQty, 0))}L`).join(' · ');
     const status = c.crit ? `<span class="badge crit">⚠ 확인 ${c.crit}</span>` : c.warn ? `<span class="badge warn">! 참고 ${c.warn}</span>` : `<span class="badge ok">✓ 이상 없음</span>`;
     return `<div class="card" data-goto="${s}" tabindex="0" role="button" aria-label="${s} 상세 보기">
-        <div class="head"><div class="name">${s}</div><div class="asof"><b>${md(lastDate)}(${dow(lastDate)})</b>까지 · ${agoText(lastDate)}</div></div>
+        <div class="head"><div class="name">${s}</div><div class="asof"><b>${md(lastDate)}(${dow(lastDate)})</b>까지 · ${(state.month === allMonths().at(-1) ? agoText(lastDate) : '월말 기준')}</div></div>
         ${rowsHTML}
         <div class="foot"><span>월 출고 ${outSum}</span>${status}</div>
       </div>`;
@@ -1096,7 +1124,7 @@ function ledgerSideHTML(site, L) {
       const chk = iss.length ? iss.map((i) => `<span class="badge ${i.type === 'book' ? 'warn' : 'crit'}" title="${esc(i.msg)}">${i.type === 'book' ? '!' : '⚠'}</span>`).join(' ') : '<span class="badge ok" title="원본 금일재고와 일치">✓</span>';
       return `<td class="n gs">${r.inQty ? fmt(r.inQty) : ''}${recP ? `<small>${recP}</small>` : ''}</td><td class="n">${r.outQty ? fmt(r.outQty) : ''}</td><td class="dest">${destHTML(r.outflows)}</td><td class="n key"><b>${fmt(r.closeQty)}</b>${sub ? `<small>${sub}</small>` : ''}</td><td class="n key"><b>${fmtP(r.price)}</b></td><td>${chk}</td>`;
     }).join('');
-    return `<tr><td class="stick date">${md(d.date)}(${dow(d.date)})</td>${cells}</tr>`;
+    return `<tr><td class="stick date">${md(d.date)}(${dow(d.date)})${d.note ? `<small>${esc(d.note)}</small>` : ''}</td>${cells}</tr>`;
   }).join('');
   const foot = fuels.map((f) => {
     const rs = L.rows.filter((x) => x.fuel === f); const lr = rs.at(-1);
@@ -1141,7 +1169,20 @@ function ledgerHTML(site, L) {
   return `${viewToggle()}<p class="hint">계산 순서(기존 엑셀과 동일): 그날 입고분을 먼저 가중평균으로 섞어 복합단가를 새로 내고 → 출고는 그 단가로 차감 → 증감은 수량에만 반영합니다. 출고원가 = 출고량 × 그날 복합단가.</p>${html}`;
 }
 
+// 입고·증감 목록: 과거 달은 관리파일 원장에서, 나머지는 설정에서
+function entriesOf(site) {
+  const L = state.ledgers[site];
+  if (!L?.history) return monthCfg(site).entries;
+  return L.rows.flatMap((r) => [...r.receipts.map((x) => ({ date: r.date, fuel: r.fuel, qty: x.qty, price: x.price, type: 'buy' })), ...(r.adj ? [{ date: r.date, fuel: r.fuel, qty: r.adj, price: null, type: 'adj' }] : [])]);
+}
+
 function entriesHTML(site, L) {
+  if (L.history) {
+    const rows = L.rows.filter((r) => r.receipts.length || r.adj);
+    return `<p class="hint">기존 관리파일에서 가져온 달이라 여기서는 고칠 수 없습니다. 관리파일에 적힌 입고·증감을 그대로 보여줍니다.</p>
+      <div class="tablewrap"><table><thead><tr><th>일자</th><th>유종</th><th class="n">입고 (L)</th><th class="n">사입단가 (원/L)</th><th class="n">증감 (L)</th><th>관리파일 시트</th></tr></thead>
+      <tbody>${rows.map((r) => `<tr><td>${md(r.date)}(${dow(r.date)})</td><td><span class="inline"><span class="dot" style="background:${FUEL_VAR[r.fuel]}"></span>${FUEL_NAME[r.fuel]}</span></td><td class="n">${r.inQty ? fmt(r.inQty) : ''}</td><td class="n">${r.receipts.map((x) => (x.price ? fmt(x.price, 2) : '–')).join(' / ')}</td><td class="n">${r.adj ? signed(r.adj) : ''}</td><td class="muted">${esc(L.days.find((d) => d.date === r.date)?.sheetName || '')}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">이 달 입고 없음</td></tr>'}</tbody></table></div>`;
+  }
   const mc = monthCfg(site);
   const srcIn = {};
   L.days.forEach((d) => C.FUELS.forEach((f) => { if (d.inv[f]?.in) srcIn[`${d.date}|${f}`] = d.inv[f].in; }));
@@ -1224,6 +1265,7 @@ function openingBox(site, L) {
       <label>기초단가 <input type="number" step="0.0001" data-open="${site}|${f}|price" value="${o.price ?? ''}" class="${need ? 'need' : ''}" placeholder="원/L" aria-label="${FUEL_NAME[f]} 기초단가">원</label>
       <span class="hint">${need ? '<span class="badge crit">⚠ 기초단가를 입력하세요</span>' : esc(o.priceSrc || (o.price > 0 ? '직접 입력' : ''))}</span></div>`;
   }).join('');
+  if (L.history) return `<div class="openbox"><div class="ob-title">${state.month.replace('-', '년 ')}월 기초값 <span class="hint">(기존 관리파일 기준, 수정 불가)</span></div>${(fuels.length ? fuels : ['K', 'D']).map((f) => `<div class="ob-item"><span class="inline"><span class="dot" style="background:${FUEL_VAR[f]}"></span><b>${FUEL_NAME[f]}</b></span><span>기초재고 <b>${fmt(eff[f]?.qty)}</b>L</span><span>기초단가 <b>${fmtP(eff[f]?.price)}</b>원</span></div>`).join('')}</div>`;
   return `<div class="openbox"><div class="ob-title">${state.month.replace('-', '년 ')}월 기초값 <span class="hint">(전월 말 재고와 복합단가. 전월 자료가 있으면 자동으로 이어받고, 직접 넣으면 그 값을 씀)</span></div>${cells}</div>`;
 }
 
@@ -1742,7 +1784,7 @@ $('#btnExcel').onclick = () => {
     XL.titleBlock(sh, '입고 내역', `${monthLabel} · 매입은 사입단가로 복합단가에 반영, 증감은 수량만 반영`, cols.length);
     const hr = XL.header(sh, cols);
     const all = [];
-    for (const s of sites) for (const e of [...monthCfg(s).entries].sort((a, b) => a.date.localeCompare(b.date) || a.fuel.localeCompare(b.fuel))) all.push({ s, e });
+    for (const s of sites) for (const e of [...entriesOf(s)].sort((a, b) => a.date.localeCompare(b.date) || a.fuel.localeCompare(b.fuel))) all.push({ s, e });
     for (const { s, e } of all) {
       const buy = e.type === 'buy';
       sh.add([t(s, { bold: true }), { v: serial(e.date), z: Z.D, s: S.td(false) }, t(FUEL_NAME[e.fuel]), t(buy ? '매입' : '증감', buy ? {} : { color: '6B6A65' }), n(+e.qty || null, buy ? Z.L : '+#,##0;-#,##0'), buy ? (e.price > 0 ? n(e.price, Z.P) : t('미입력', { color: 'C62F2F', bold: true })) : n(null), n(buy && e.price > 0 ? e.qty * e.price : null, Z.W)], 19);
