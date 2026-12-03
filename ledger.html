@@ -457,14 +457,34 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
     return Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
   }
 
-  function mapName(nameMap, o) {
-    if (!nameMap) return o.rawName;
-    return nameMap[o.rawName] || o.rawName;
+  // 직영 주유소: [코드, 앱에 저장된 이름(정식), 저장소 파일에 적는 이름, 앞부분만 써도 되는 이름들]
+  const DIRECT = [
+    [401, '중앙주유소', '중앙', []], [407, '침산주유소', '침산', []], [632, '경포주유소', '경포', []],
+    [411, '유성주유소', '유성', []], [426, '우현중앙주유소', '우현중앙', ['우현']], [421, '단지주유소', '단지', []],
+    [602, '중앙2주유소', '중앙2', []], [631, '보문주유소', '보문', []], [500, '별빛주유소', '별빛', []],
+    [510, '금호주유소', '금호', []], [530, '신라주유소', '신라', []], [540, '하나주유소', '하나', []],
+    [550, '경원주유소', '경원', []], [641, '침산2주유소', '침산2', []], [640, '성서고속주유소', '성서고속', ['성서']],
+    [711, '안동중앙주유소', '안동중앙', ['안동']], [730, '대전중앙주유소', '대전중앙', ['대전']], [752, '계룡중앙주유소', '계룡중앙', ['계룡']],
+    [750, '천안중앙1주유소', '천안중앙1', []], [751, '천안중앙2주유소', '천안중앙2', []], [740, '청주중앙1주유소', '청주중앙1', ['청주', '청주중앙']],
+    [763, '원주중앙주유소', '원주중앙', ['원주']], [760, '춘천중앙1주유소', '춘천중앙1', []], [761, '춘천중앙2주유소', '춘천중앙2', []],
+    [762, '춘천중앙3주유소', '춘천중앙3', []],
+  ];
+  const DIRECT_KEY = new Map();
+  for (const [, full, short, alias] of DIRECT) for (const k of [full.replace(/주유소$/, ''), short, ...alias]) DIRECT_KEY.set(k, full);
+  // 원본 이름 정리: 괄호 코드(닫히지 않은 것 포함)·줄바꿈 제거
+  function cleanName(raw) { return String(raw ?? '').replace(/\s*\([\s\S]*$/, '').replace(/\s+/g, ' ').trim(); }
+  // 직영 주유소면 정식 이름, 아니면 null (앞의 KK·㈜, 뒤의 '주유소'를 떼고 정확히 같을 때만)
+  function directName(raw) {
+    const k = cleanName(raw).replace(/\s+/g, '').replace(/^(KK|㈜|\(주\)|주식회사)/, '').replace(/주유소$/, '');
+    return DIRECT_KEY.get(k) || null;
   }
+  // 화면에 쓸 이름: 직접 정한 이름 → 직영 정식 이름 → 정리한 원본 이름
+  function displayName(nameMap, raw) { return nameMap?.[raw] || directName(raw) || cleanName(raw) || raw; }
+  function mapName(nameMap, o) { return displayName(nameMap, o.rawName); }
 
   function fmt(n) { return n == null ? '-' : Math.round(n).toLocaleString('ko-KR'); }
 
-  const api = { pickMonth, FUELS, FUEL_NAME, SITES, parseWorkbook, computeLedger, norm, num };
+  const api = { pickMonth, displayName, directName, cleanName, DIRECT, FUELS, FUEL_NAME, SITES, parseWorkbook, computeLedger, norm, num };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.StoreCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -906,7 +926,7 @@ function recompute() {
       if (m > state.month) break;
       const p = state.store[site][m];
       if (p.source === 'history') {
-        const rows = p.rows.map((r) => ({ ...r, outflows: r.outflows.map((o) => ({ ...o, name: state.cfg.nameMap[o.rawName] || o.rawName })) }));
+        const rows = p.rows.map((r) => ({ ...r, outflows: r.outflows.map((o) => ({ ...o, name: C.displayName(state.cfg.nameMap, o.rawName) })) }));
         const closing = {}; C.FUELS.forEach((f) => (closing[f] = p.closing?.[f] || { qty: 0, price: null }));
         prevClose = closing; prevM = m;
         if (m !== state.month) continue;
@@ -1286,7 +1306,7 @@ function settingsHTML() {
   const raws = new Set();
   Object.values(state.ledgers).forEach((L) => L.rows.forEach((r) => r.outflows.forEach((o) => raws.add(o.rawName))));
   const nm = [...raws].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ko'));
-  const mapRows = nm.map((r) => `<tr><td>${esc(r)}</td><td><input type="text" data-map="${esc(r)}" value="${esc(state.cfg.nameMap[r] || '')}" placeholder="${esc(r)}" aria-label="${esc(r)} 표시 이름"></td></tr>`).join('');
+  const mapRows = nm.map((r) => { const auto = C.directName(r); return `<tr><td>${esc(r)}</td><td><input type="text" data-map="${esc(r)}" value="${esc(state.cfg.nameMap[r] || '')}" placeholder="${esc(auto || C.cleanName(r))}" aria-label="${esc(r)} 표시 이름"> ${auto ? '<span class="badge ok">직영</span>' : ''}</td></tr>`; }).join('');
   return `<div class="split">
     <section class="panel"><h2>${state.month.replace('-', '년 ')}월 기초값</h2><p class="sub">기초재고는 원본 첫날 전일재고로 자동 입력됩니다. 기초단가는 전월 마감 파일을 불러오면 자동으로 채워집니다.</p>${opening}</section>
     <section class="panel"><h2>거래처 이름 통일</h2><p class="sub">원본 표기를 원하는 이름으로 바꿉니다. 비워두면 원본 그대로 씁니다.</p>
