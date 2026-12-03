@@ -481,10 +481,17 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
   // 화면에 쓸 이름: 직접 정한 이름 → 직영 정식 이름 → 정리한 원본 이름
   function displayName(nameMap, raw) { return nameMap?.[raw] || directName(raw) || cleanName(raw) || raw; }
   function mapName(nameMap, o) { return displayName(nameMap, o.rawName); }
+  // 저장소 파일(원래 양식)에 적는 이름: 직영은 짧은 이름(예: 중앙), 그 밖은 화면 이름과 같음
+  function storageName(nameMap, raw) {
+    if (nameMap?.[raw]) return nameMap[raw];
+    const full = directName(raw);
+    if (full) return DIRECT.find((d) => d[1] === full)[2];
+    return cleanName(raw) || raw;
+  }
 
   function fmt(n) { return n == null ? '-' : Math.round(n).toLocaleString('ko-KR'); }
 
-  const api = { pickMonth, displayName, directName, cleanName, DIRECT, FUELS, FUEL_NAME, SITES, parseWorkbook, computeLedger, norm, num };
+  const api = { pickMonth, storageName, displayName, directName, cleanName, DIRECT, FUELS, FUEL_NAME, SITES, parseWorkbook, computeLedger, norm, num };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.StoreCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -626,7 +633,7 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
           hasIn = true;
         }
         const m = new Map();
-        r.outflows.forEach((o) => m.set(o.name || o.rawName, (m.get(o.name || o.rawName) || 0) + o.qty));
+        r.outflows.forEach((o) => { const k = root.StoreCore ? root.StoreCore.storageName(root.__nameMap || {}, o.rawName) : (o.name || o.rawName); m.set(k, (m.get(k) || 0) + o.qty); });
         out[f] = [...m.entries()];
         if (out[f].length) hasOut = true;
         if (r.adj) { adj[f] = r.adj; hasAdj = true; }
@@ -1567,6 +1574,7 @@ $('#btnLegacy').onclick = async () => {
   for (const s of sites) {
     const L = state.ledgers[s];
     const mc = monthCfg(s);
+    window.__nameMap = state.cfg.nameMap; // 원래 양식에는 저장소 파일 이름(직영은 짧은 이름)
     const out = LegacyXL.buildWorkbook(s, L, L.opening || mc.opening, state.cfg.capacity[s] || {});
     download(`★저장소복합단가_${s}_${yymm}.xlsx`, new Blob([out.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     await new Promise((r) => setTimeout(r, 700)); // 브라우저가 연속 다운로드를 막지 않도록 간격
