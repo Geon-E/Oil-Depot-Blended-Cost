@@ -2,7 +2,7 @@
  "app": "storeLedger",
  "version": 1,
  "month": "2026-11",
- "savedAt": "2026-12-01T08:30:05.733255Z",
+ "savedAt": "2026-12-04T01:38:07.719999Z",
  "nameMap": {},
  "capacity": {
   "단지": {
@@ -149,6 +149,15 @@
       "fuel": "D",
       "qty": 16000,
       "price": 1773,
+      "type": "buy",
+      "auto": false
+     },
+     {
+      "id": "ad1127k",
+      "date": "2026-11-27",
+      "fuel": "K",
+      "qty": 32000,
+      "price": 1380,
       "type": "buy",
       "auto": false
      }
@@ -438,6 +447,22 @@
      {
       "id": "sd1129d",
       "date": "2026-11-29",
+      "fuel": "D",
+      "qty": 30000,
+      "price": 1773,
+      "type": "buy",
+      "auto": false
+     }
+    ]
+   }
+  },
+  "2026-12": {
+   "신도시": {
+    "opening": {},
+    "entries": [
+     {
+      "id": "sd1202d",
+      "date": "2026-12-02",
       "fuel": "D",
       "qty": 30000,
       "price": 1773,
