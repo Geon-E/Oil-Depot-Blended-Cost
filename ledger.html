@@ -213,7 +213,11 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
 @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
 .hint { font-size: 12px; color: var(--text-3); }
 .inline { display: inline-flex; gap: 6px; align-items: center; }
-.grid-form { display: grid; grid-template-columns: 90px repeat(3, minmax(0, 1fr)); gap: 8px 12px; align-items: center; }
+.grid-form { display: grid; grid-template-columns: 90px repeat(4, minmax(0, 1fr)); gap: 8px 12px; align-items: center; }
+.ledger tr.openrow td { background: color-mix(in srgb, var(--line) 38%, transparent); }
+.ledger tr.openrow td.stick { font-weight: 700; }
+.incmark { display: inline-block; margin-left: 3px; padding: 0 4px; border-radius: 4px; font-size: 10px; font-weight: 700; color: #1d6f42; background: #e3f4ea; vertical-align: middle; cursor: help; }
+.inctab td.n b { font-variant-numeric: tabular-nums; }
 .grid-form .h { font-size: 12px; color: var(--text-3); font-weight: 600; }
 .grid-form input { width: 100%; }
 .openbox { border: 1px solid var(--line); background: var(--surface-2); border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 6px; }
@@ -398,10 +402,28 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
   // receipts: [{date, fuel, qty, price}]  (같은 날 여러 건 가능)
   // 규칙(기존 엑셀과 동일): 그날 입고를 먼저 가중평균으로 섞고 → 출고는 새 단가로 차감 → 증감은 수량만 반영
   // pricing: 통합 단가를 쓸 때 { 유종: { 일자: { open, after } } } — 그날 시작 단가와 입고 반영 후 단가를 덮어씀
+  // 입고 건의 적용 단가: 사입단가 − inc 보전금액 ÷ 수량 (보전이 없으면 사입단가 그대로)
+  function effPrice(x) {
+    const p = num(x.price), q = num(x.qty), inc = num(x.inc);
+    return inc && q ? p - inc / q : p;
+  }
+  // opening[f]: { qty, price(전월 말 단가), inc(기초 보전금액) } → 보전을 뺀 시작 단가
+  function openingAdj(opening) {
+    const out = {};
+    for (const f of FUELS) {
+      const o = opening?.[f] || {};
+      const qty = o.qty ?? null, raw = o.price ?? null, inc = num(o.inc);
+      const price = raw != null && inc && qty ? (qty * raw - inc) / qty : raw;
+      out[f] = { qty, rawPrice: raw, inc, price };
+    }
+    return out;
+  }
+
   function computeLedger(days, opening, receipts, adjustments, nameMap, pricing) {
     const rows = [], issues = [];
     const state = {};
-    for (const f of FUELS) state[f] = { qty: opening?.[f]?.qty ?? null, price: opening?.[f]?.price ?? null };
+    const oadj = openingAdj(opening);
+    for (const f of FUELS) state[f] = { qty: oadj[f].qty, price: oadj[f].price };
     for (const d of days) {
       for (const f of FUELS) {
         const inv = d.inv[f];
@@ -416,7 +438,6 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
         const srcIn = inv?.in ?? 0;
         const recs = receipts.filter((x) => x.date === d.date && x.fuel === f);
         const recQty = recs.reduce((a, x) => a + num(x.qty), 0);
-        const recAmt = recs.reduce((a, x) => a + num(x.qty) * num(x.price), 0);
         const missingPrice = recs.some((x) => !(num(x.price) > 0));
         const adj = num(adjustments?.[`${d.date}|${f}`]);
         // 원본 입고 중 매입(단가)·증감으로 분류되지 않은 수량
@@ -432,7 +453,7 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
         const pQty = priced.reduce((a, x) => a + num(x.qty), 0);
         if (pQty > 0) {
           const denom = base + pQty;
-          price = denom > 0 ? ((base * (open.price ?? 0)) + priced.reduce((a, x) => a + num(x.qty) * num(x.price), 0)) / denom : open.price;
+          price = denom > 0 ? ((base * (open.price ?? 0)) + priced.reduce((a, x) => a + num(x.qty) * effPrice(x), 0)) / denom : open.price;
         }
         if (pv && pv.after != null) price = pv.after;
         const outs = d.outflows.filter((o) => o.fuel === f);
@@ -443,7 +464,7 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
         if (close < 0) issues.push({ date: d.date, fuel: f, type: 'neg', msg: `${FUEL_NAME[f]} 재고 음수 (${fmt(close)})` });
         const outAmt = outQty * (price ?? 0);
         rows.push({
-          date: d.date, fuel: f, openQty: base, openPrice: open.price, inQty, receipts: recs, price,
+          date: d.date, fuel: f, openQty: base, openPrice: open.price, inQty, receipts: recs.map((x) => ({ ...x, eff: effPrice(x) })), price,
           outQty, outAmt, adj, closeQty: close, closeAmt: close * (price ?? 0),
           actual: inv?.actual, cumDiff: inv?.cumDiff, srcBook: inv?.book,
           outflows: outs.map((o) => ({ ...o, name: mapName(nameMap, o) })),
@@ -451,7 +472,7 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
         state[f] = { qty: close, price, warned: state[f].warned };
       }
     }
-    return { rows, issues, closing: state };
+    return { rows, issues, closing: state, openingAdj: oadj };
   }
 
   // 여러 저장소를 한 재고로 보고 유종별 공통 복합단가 계산 (재고 수량은 저장소별 그대로)
@@ -537,7 +558,7 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
 
   function fmt(n) { return n == null ? '-' : Math.round(n).toLocaleString('ko-KR'); }
 
-  const api = { computePoolPricing, pickMonth, storageName, displayName, directName, cleanName, DIRECT, FUELS, FUEL_NAME, SITES, parseWorkbook, computeLedger, norm, num };
+  const api = { effPrice, openingAdj, computePoolPricing, pickMonth, storageName, displayName, directName, cleanName, DIRECT, FUELS, FUEL_NAME, SITES, parseWorkbook, computeLedger, norm, num };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.StoreCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -594,6 +615,8 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
     if (ctx.selected) x = x.replace('<sheetView ', '<sheetView tabSelected="1" ');
     // 입고 시트는 탭을 노란색으로 (sheetPr 안에서 tabColor가 맨 앞)
     if (ctx.inbound) x = x.replace('<sheetPr>', '<sheetPr><tabColor rgb="FFFFFF00"/>');
+    // inc 보전 라벨 (K35): 복합단가 금액에서 K36(등유)/K37(경유)을 빼는 방식 — 예전 '0701 (기초)' 시트와 같은 자리
+    set('K35', ctx.incLabel ? { str: ctx.incLabel } : {});
     const res = {};
     const F = { K: { capR: 'D9', E: 'E9', G: 'G9', F: 'F9', name: 'C', qty: 'D', fc: 'F', gc: 'G', hc: 'H', sub: 'D23', subH: 'H23', r29: 29, r36: 36, r43: 43, inQ: 'K29', inP: 'M29', inA: 'O29', adj: 'O43' },
                 D: { capR: 'D10', E: 'E10', G: 'G10', F: 'F10', name: 'K', qty: 'L', fc: 'N', gc: 'O', hc: 'P', sub: 'L23', subH: 'P23', r29: 30, r36: 37, r43: 44, inQ: 'K30', inP: 'M30', inA: 'O30', adj: 'O44' } };
@@ -647,12 +670,14 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
       const o29 = inQ * inP;
       set(m.inA, { keepF: true, v: o29 });
       const c36 = c29 + inQ;
-      const e36 = isErr(g29) ? ERR : g29 + o29;
+      const incAmt = num(ctx.inc?.[f]); // inc 보전금액: 이 시트에서 재고 금액에서 빼는 돈
+      const e36 = isErr(g29) ? ERR : g29 + o29 - incAmt;
       let g36 = isErr(e36) || !c36 ? ERR : e36 / c36;
       const fixed = ctx.fix?.[f];
       if (fixed != null) g36 = fixed; // 통합 단가: 세 저장소 합산 단가를 값으로 기록
       const r2 = m.r36;
-      set(`C${r2}`, { keepF: true, v: c36 }); set(`E${r2}`, { keepF: true, v: e36 }); set(`G${r2}`, fixed != null ? { v: g36 } : { keepF: true, v: g36 });
+      set(`K${r2}`, incAmt ? { v: incAmt } : {});
+      set(`C${r2}`, { keepF: true, v: c36 }); set(`E${r2}`, incAmt ? { f: `$G$${r}+$O$${r}-K${r2}`, v: e36 } : { keepF: true, v: e36 }); set(`G${r2}`, fixed != null ? { v: g36 } : { keepF: true, v: g36 });
       const adj = ctx.adj[f] || 0;
       set(m.adj, adj ? { v: adj } : {});
       const k43 = num(oq) - sumQ + inQ + adj;
@@ -668,18 +693,25 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
   // L: computeLedger 결과(+days), opening: {K:{qty,price},D}, cap, nameOf(outflow)
   function planSheets(L, opening) {
     const sheets = [];
-    let open = { K: { qty: num(opening.K?.qty), price: opening.K?.price ?? 0 }, D: { qty: num(opening.D?.qty), price: opening.D?.price ?? 0 } };
+    const mon = L.days[0] ? +L.days[0].date.slice(5, 7) : 0;
+    // 기초 시트: 전월 말 재고에 inc 기초보전이 있으면 'MM01 (기초)' 시트를 맨 앞에 (예전 '0701 (기초)' 시트와 같은 모양)
+    const openInc = { K: num(opening.K?.inc), D: num(opening.D?.inc) };
+    if ((openInc.K || openInc.D) && L.days[0]) {
+      sheets.push({ name: `${String(mon).padStart(2, '0')}01 (기초)`, out: {}, inn: {}, adj: {}, date: L.days[0].date, last: false, base: true, inc: openInc, incLabel: `${mon}월 inc 기초보전` });
+    }
     for (const d of L.days) {
       const rows = { K: L.rows.find((r) => r.date === d.date && r.fuel === 'K'), D: L.rows.find((r) => r.date === d.date && r.fuel === 'D') };
-      const inn = {}, out = {}, adj = {};
-      let hasIn = false, hasOut = false, hasAdj = false;
+      const inn = {}, out = {}, adj = {}, inc = {};
+      let hasIn = false, hasOut = false, hasAdj = false, hasInc = false;
       for (const f of ['K', 'D']) {
         const r = rows[f]; if (!r) continue;
         const rec = r.receipts.filter((x) => +x.qty);
         if (rec.length) {
           const q = rec.reduce((a, x) => a + +x.qty, 0);
-          const amt = rec.reduce((a, x) => a + +x.qty * (+x.price || 0), 0);
+          const amt = rec.reduce((a, x) => a + +x.qty * (+x.price || 0), 0); // 사입단가(inc 전) 기준
           inn[f] = { qty: q, price: q ? amt / q : 0, f: rec.length > 1 ? `(${rec.map((x) => `${+x.qty}*${+x.price || 0}`).join('+')})/(${rec.map((x) => +x.qty).join('+')})` : null };
+          const ic = rec.reduce((a, x) => a + num(+x.inc), 0);
+          if (ic) { inc[f] = ic; hasInc = true; }
           hasIn = true;
         }
         const m = new Map();
@@ -689,7 +721,7 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
         if (r.adj) { adj[f] = r.adj; hasAdj = true; }
       }
       const md = d.date.slice(5, 7) + d.date.slice(8, 10);
-      if (hasIn) sheets.push({ name: `${md} (입고)`, out: {}, inn, adj: hasOut ? {} : adj, date: d.date, last: !hasOut, inbound: true });
+      if (hasIn) sheets.push({ name: `${md} (입고)`, out: {}, inn, adj: hasOut ? {} : adj, date: d.date, last: !hasOut, inbound: true, inc: hasInc ? inc : null, incLabel: hasInc ? `${mon}월 inc 입고보전` : null });
       if (hasOut || (hasAdj && !hasIn)) sheets.push({ name: md, out, inn: {}, adj, date: d.date, last: true });
     }
     return sheets;
@@ -704,7 +736,7 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
       const fix = L.pooled ? Object.fromEntries(['K', 'D'].map((f) => [f, rowOf(f)?.price ?? null])) : null;
       // 입고 시트는 그날 시작 통합 단가, 출고 시트는 입고 반영 후 통합 단가로 시작
       const fixOpen = L.pooled ? Object.fromEntries(['K', 'D'].map((f) => [f, (p.inbound ? rowOf(f)?.openPrice : rowOf(f)?.price) ?? null])) : null;
-      const r = buildSheet({ site, cap, prev: i ? plan[i - 1].name : null, open, out: p.out, inn: p.inn, adj: p.adj, selected: i === plan.length - 1, inbound: p.inbound, fix, fixOpen });
+      const r = buildSheet({ site, cap, prev: i ? plan[i - 1].name : null, open, out: p.out, inn: p.inn, adj: p.adj, selected: i === plan.length - 1, inbound: p.inbound, fix, fixOpen, inc: p.inc, incLabel: p.incLabel });
       files[`xl/worksheets/sheet${i + 1}.xml`] = r.xml;
       open = r.close;
       if (p.last) checks.push({ date: p.date, close: r.close });
@@ -761,7 +793,7 @@ const state = {
 };
 
 // 사이트 기본 설정(기초값·사입단가). 버전이 바뀌면 한 번만 브라우저 설정에 덮어씀
-const SITE_DEFAULTS = {"version":"2026-11-v3","months":{"2026-11":{"안동북부":{"opening":{"G":{"qty":0,"price":null},"K":{"qty":0,"price":null},"D":{"qty":0,"price":null}},"entries":[{"id":"nrt7pkd","date":"2026-11-02","fuel":"K","qty":24000,"price":1380,"type":"buy","auto":false},{"id":"ygk8qlq","date":"2026-11-02","fuel":"D","qty":8000,"price":1773,"type":"buy","auto":false},{"id":"iyri9h2","date":"2026-11-05","fuel":"K","qty":24000,"price":1380,"type":"buy","auto":false},{"id":"g90sn6y","date":"2026-11-05","fuel":"D","qty":8028,"price":1773,"type":"buy","auto":false},{"id":"nlahxgl","date":"2026-11-10","fuel":"K","qty":32000,"price":1380,"type":"buy","auto":false},{"id":"p6og3cx","date":"2026-11-12","fuel":"K","qty":32000,"price":1380,"type":"buy","auto":false},{"id":"j9mo7wz","date":"2026-11-17","fuel":"K","qty":24000,"price":1380,"type":"buy","auto":false},{"id":"yccknge","date":"2026-11-17","fuel":"D","qty":7998,"price":1773,"type":"buy","auto":false},{"id":"rycqhct","date":"2026-11-19","fuel":"K","qty":24000,"price":1380,"type":"buy","auto":false},{"id":"l7mv2yk","date":"2026-11-19","fuel":"D","qty":8000,"price":1773,"type":"buy","auto":false}]},"단지":{"opening":{"G":{"qty":0,"price":null},"K":{"qty":55563,"price":1320.384390239687,"priceSrc":"직접 입력"},"D":{"qty":192385,"price":1691.1058712553743,"priceSrc":"직접 입력"}},"entries":[{"id":"5piyakn","date":"2026-11-04","fuel":"K","qty":32000,"price":1380,"type":"buy","auto":false},{"id":"ul3dqef","date":"2026-11-12","fuel":"K","qty":155,"price":null,"type":"adj","auto":false},{"id":"1c3btmi","date":"2026-11-12","fuel":"D","qty":1530,"price":null,"type":"adj","auto":false},{"id":"clu866u","date":"2026-11-15","fuel":"K","qty":32000,"price":1380,"type":"buy","auto":false},{"id":"fvlcaxw","date":"2026-11-15","fuel":"D","qty":32000,"price":1773,"type":"buy","auto":false},{"id":"x9gl440","date":"2026-11-20","fuel":"K","qty":32000,"price":1380,"type":"buy","auto":false},{"id":"fo57dpo","date":"2026-11-20","fuel":"D","qty":32000,"price":1773,"type":"buy","auto":false}]},"침산":{"opening":{"G":{"qty":0,"price":null},"K":{"qty":0,"price":null},"D":{"qty":272735,"price":1676.102516005194,"priceSrc":"직접 입력"}},"entries":[{"id":"r77u5xe","date":"2026-11-03","fuel":"D","qty":15979,"price":1773,"type":"buy","auto":false},{"id":"13dvugo","date":"2026-11-04","fuel":"D","qty":19992,"price":1773,"type":"buy","auto":false},{"id":"bu17jne","date":"2026-11-09","fuel":"D","qty":16006,"price":1773,"type":"buy","auto":false},{"id":"o7fukj5","date":"2026-11-18","fuel":"D","qty":30000,"price":1773,"type":"buy","auto":false},{"id":"adj1103","date":"2026-11-03","fuel":"D","qty":2333,"price":null,"type":"adj"}]},"신도시":{"opening":{"G":{"qty":0,"price":null},"K":{"qty":59620,"price":1303.6029949741899,"priceSrc":"직접 입력"},"D":{"qty":200964,"price":1676.1054040609629,"priceSrc":"직접 입력"}},"entries":[{"id":"cet2ts0","date":"2026-11-01","fuel":"D","qty":32000,"price":1773,"type":"buy","auto":false},{"id":"fk9y45s","date":"2026-11-10","fuel":"K","qty":4000,"price":1380,"type":"buy","auto":false},{"id":"mtpiy5l","date":"2026-11-10","fuel":"D","qty":20000,"price":1773,"type":"buy","auto":false},{"id":"x4ucsoh","date":"2026-11-14","fuel":"D","qty":32000,"price":1773,"type":"buy","auto":false},{"id":"vhs55jt","date":"2026-11-17","fuel":"D","qty":62000,"price":1773,"type":"buy","auto":false},{"id":"sd4ampp","date":"2026-11-19","fuel":"D","qty":30000,"price":1773,"type":"buy","auto":false},{"id":"adj1101","date":"2026-11-01","fuel":"D","qty":4560,"price":null,"type":"adj"}]}}},"nameMap":{},"capacity":{"단지":{"G":0,"K":200000,"D":500000},"신도시":{"G":0,"K":200000,"D":500000},"안동북부":{"G":0,"K":300000,"D":100000},"침산":{"G":0,"K":0,"D":750000}}};
+const SITE_DEFAULTS = {"version":"2026-11-v4","months":{"2026-11":{"안동북부":{"opening":{"G":{"qty":0,"price":null},"K":{"qty":0,"price":null},"D":{"qty":0,"price":null}},"entries":[{"id":"nrt7pkd","date":"2026-11-02","fuel":"K","qty":24000,"price":1357.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)"},{"id":"ygk8qlq","date":"2026-11-02","fuel":"D","qty":8000,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)"},{"id":"iyri9h2","date":"2026-11-05","fuel":"K","qty":24000,"price":1357.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)"},{"id":"g90sn6y","date":"2026-11-05","fuel":"D","qty":8028,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)"},{"id":"nlahxgl","date":"2026-11-10","fuel":"K","qty":32000,"price":1357.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)"},{"id":"p6og3cx","date":"2026-11-12","fuel":"K","qty":32000,"price":1357.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)"},{"id":"j9mo7wz","date":"2026-11-17","fuel":"K","qty":24000,"price":1357.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)"},{"id":"yccknge","date":"2026-11-17","fuel":"D","qty":7998,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)"},{"id":"rycqhct","date":"2026-11-19","fuel":"K","qty":24000,"price":1354.5,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)"},{"id":"l7mv2yk","date":"2026-11-19","fuel":"D","qty":8000,"price":1747.5,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)"},{"id":"ad1126k","date":"2026-11-26","fuel":"K","qty":16000,"price":1354.5,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)"},{"id":"ad1126d","date":"2026-11-26","fuel":"D","qty":16000,"price":1747.5,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)"},{"id":"ad1127k","date":"2026-11-27","fuel":"K","qty":32000,"price":1354.5,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)"}]},"단지":{"opening":{"G":{"qty":0,"price":null},"K":{"qty":55563,"price":1320.384390239687,"priceSrc":"직접 입력","inc":932424.6651368191},"D":{"qty":192385,"price":1691.1058712553743,"priceSrc":"직접 입력","inc":2703918.7365089525}},"entries":[{"id":"ul3dqef","date":"2026-11-12","fuel":"K","qty":155,"price":null,"type":"adj","auto":false},{"id":"1c3btmi","date":"2026-11-12","fuel":"D","qty":1530,"price":null,"type":"adj","auto":false},{"id":"5piyakn","date":"2026-11-04","fuel":"K","qty":32000,"price":1357.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":1725881.4408259206},{"id":"clu866u","date":"2026-11-15","fuel":"K","qty":32000,"price":1357.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":1725881.4408259206},{"id":"fvlcaxw","date":"2026-11-15","fuel":"D","qty":32000,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":2351540.6775694573},{"id":"x9gl440","date":"2026-11-20","fuel":"K","qty":32000,"price":1357.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":1725881.4408259206},{"id":"fo57dpo","date":"2026-11-20","fuel":"D","qty":32000,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":2351540.6775694573},{"id":"dj1126k","date":"2026-11-26","fuel":"K","qty":32000,"price":1357.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":1725881.4408259206}]},"침산":{"opening":{"G":{"qty":0,"price":null},"K":{"qty":0,"price":null},"D":{"qty":272735,"price":1676.102516005194,"priceSrc":"직접 입력","inc":915503.1315200151}},"entries":[{"id":"adj1103","date":"2026-11-03","fuel":"D","qty":2333,"price":null,"type":"adj"},{"id":"r77u5xe","date":"2026-11-03","fuel":"D","qty":15979,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":0},{"id":"13dvugo","date":"2026-11-04","fuel":"D","qty":19992,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":1469125.0383115185},{"id":"bu17jne","date":"2026-11-09","fuel":"D","qty":16006,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":1176211.252661773},{"id":"o7fukj5","date":"2026-11-18","fuel":"D","qty":30000,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":2204569.3852213663},{"id":"gdbmg95","date":"2026-11-25","fuel":"D","qty":32000,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":2351540.6775694573},{"id":"cs1126d","date":"2026-11-26","fuel":"D","qty":28000,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":2057598.0928732753}]},"신도시":{"opening":{"G":{"qty":0,"price":null},"K":{"qty":59620,"price":1303.6029949741899,"priceSrc":"직접 입력","inc":0},"D":{"qty":200964,"price":1676.1054040609629,"priceSrc":"직접 입력","inc":2161481.031437714}},"entries":[{"id":"cet2ts0","date":"2026-11-01","fuel":"D","qty":32000,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":0},{"id":"fk9y45s","date":"2026-11-10","fuel":"K","qty":4000,"price":1357.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":215735.18010324007},{"id":"mtpiy5l","date":"2026-11-10","fuel":"D","qty":20000,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":1469712.9234809107},{"id":"x4ucsoh","date":"2026-11-14","fuel":"D","qty":32000,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":2351540.6775694573},{"id":"vhs55jt","date":"2026-11-17","fuel":"D","qty":62000,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":4556110.062790823},{"id":"sd4ampp","date":"2026-11-19","fuel":"D","qty":30000,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":2204569.3852213663},{"id":"lloygul","date":"2026-11-24","fuel":"D","qty":64147,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":4713883.7451265},{"id":"ka6wft5","date":"2026-11-25","fuel":"D","qty":62000,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":4556110.062790823},{"id":"i59c8vj","date":"2026-11-26","fuel":"D","qty":62000,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":4556110.062790823},{"id":"sd1127d","date":"2026-11-27","fuel":"D","qty":30000,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":2204569.3852213663},{"id":"sd1129d","date":"2026-11-29","fuel":"D","qty":30000,"price":1750.5367899999999,"type":"buy","auto":false,"note":"수송내역서 v1.2 최종단가2(inc 유종별 균등)","inc":2204569.3852213663},{"id":"adj1101k_fix","date":"2026-11-01","fuel":"K","qty":1,"price":null,"type":"adj","note":"사업장 11월 원본 전월기말 정정(59,620→59,621)"},{"id":"adj1101d_fix","date":"2026-11-01","fuel":"D","qty":-50,"price":null,"type":"adj","note":"사업장 11월 원본 전월기말 정정(200,964→200,914)"}]}},"2026-12":{"신도시":{"opening":{},"entries":[{"id":"sd1202d","date":"2026-12-02","fuel":"D","qty":30000,"price":1773,"type":"buy","auto":false}]}}},"nameMap":{},"capacity":{"단지":{"G":0,"K":200000,"D":500000},"신도시":{"G":0,"K":200000,"D":500000},"안동북부":{"G":0,"K":300000,"D":100000},"침산":{"G":0,"K":0,"D":750000}}};
 (function applySiteDefaults() {
   if (!SITE_DEFAULTS || state.cfg.defaultsVersion === SITE_DEFAULTS.version) return;
   for (const [m, sites] of Object.entries(SITE_DEFAULTS.months || {})) {
@@ -978,7 +1010,9 @@ function loadParsed() {
 }
 
 // 통합 단가: 이 저장소들은 재고 수량은 각자, 복합단가는 함께 계산 (이 달부터)
-const POOL = { sites: ['침산', '단지', '신도시'], from: '2026-11' };
+// 2026-11부터는 inc 보전(기초·입고 보전금액)으로 세 저장소 단가를 맞추므로 통합 단가는 쓰지 않음 (from: null)
+const POOL = { sites: ['침산', '단지', '신도시'], from: null };
+const incLabel = () => `${+(state.month || '').slice(5)}월 inc`;
 function recompute() {
   state.ledgers = {}; state.openInfo = {};
   if (!state.month) return;
@@ -1000,7 +1034,7 @@ function recompute() {
         continue;
       }
       const mc = monthCfgFor(m, site);
-      const receipts = mc.entries.filter((e) => e.type === 'buy').map((e) => ({ date: e.date, fuel: e.fuel, qty: +e.qty || 0, price: e.price }));
+      const receipts = mc.entries.filter((e) => e.type === 'buy').map((e) => ({ date: e.date, fuel: e.fuel, qty: +e.qty || 0, price: e.price, inc: +e.inc || 0 }));
       const adj = {};
       mc.entries.filter((e) => e.type === 'adj').forEach((e) => { const k = `${e.date}|${e.fuel}`; adj[k] = (adj[k] || 0) + (+e.qty || 0); });
       // 기초값: 직접 넣은 값 → 없으면 바로 전월 마감 자동
@@ -1009,14 +1043,14 @@ function recompute() {
       for (const f of C.FUELS) {
         const o = mc.opening[f] || {};
         const c = carry?.[f];
-        opening[f] = { qty: o.qty ?? c?.qty ?? null, price: o.price ?? c?.price ?? null };
+        opening[f] = { qty: o.qty ?? c?.qty ?? null, price: o.price ?? c?.price ?? null, inc: +o.inc || 0 };
         info[f] = { auto: o.qty == null && o.price == null && !!c, src: o.price != null ? (o.priceSrc || '직접 입력') : c?.price != null ? '전월 마감 자동' : '' };
       }
       inputs[site] = { p, receipts, adj, opening, info };
     }
     // 통합 단가 계산 (자료가 없는 통합 저장소도 보유 재고로 포함)
     let pricing = null;
-    if (m >= POOL.from && POOL.sites.some((s) => inputs[s])) {
+    if (POOL.from && m >= POOL.from && POOL.sites.some((s) => inputs[s])) {
       const members = POOL.sites.map((s) => inputs[s]
         ? { days: inputs[s].p.days, opening: inputs[s].opening, receipts: inputs[s].receipts, adjustments: inputs[s].adj }
         : (prevClose[s] && prevM[s] === prevMonth(m) ? { days: [], opening: prevClose[s] } : null)).filter(Boolean);
@@ -1192,6 +1226,7 @@ function dashBody() {
   return `
     ${issueBlock}${poolNote}
     <section class="kpis" style="margin-bottom:16px">${cards}</section>
+    ${incTableHTML()}
     <div class="chart-row">
       <section class="panel"><h2>마감재고 추이</h2><p class="sub">일별 마감재고(L). 점에 마우스를 올리면 수치가 보입니다.</p>${legend}<div class="charts" id="chInv">${charts}</div></section>
       <section class="panel"><h2>복합단가 추이</h2><p class="sub">일별 복합단가(원/L)</p>${legend}<div class="charts" id="chPrice">${charts}</div></section>
@@ -1214,6 +1249,48 @@ function siteHTML(site) {
   return `<section class="panel"><h2>${site}저장소</h2><p class="sub">${esc(state.parsed[site].fileName)}</p>${openingBox(site, L)}<div class="chips">${chips}</div>${body}</section>`;
 }
 
+// 입고 건에 inc 보전이 있으면 단가 옆에 표시 (마우스를 올리면 사입단가·보전금액)
+function incMark(x) {
+  if (!x.inc) return '';
+  const q = +x.qty || 1;
+  return `<span class="incmark" title="사입단가 ${fmt(x.price, 2)} − ${incLabel()} 보전 ${fmt(x.inc)}원 (${fmt(x.inc / q, 2)}원/L)">inc</span>`;
+}
+
+// 이 달 inc 보전 배분표 (기초보전 + 입고보전, 저장소·유종별)
+function incRows() {
+  const out = [];
+  for (const s of SITES) {
+    const L = state.ledgers[s]; if (!L || L.history || !L.openingAdj) continue;
+    for (const f of C.FUELS) {
+      const a = L.openingAdj[f]; const rs = L.rows.filter((r) => r.fuel === f);
+      const recs = rs.flatMap((r) => r.receipts);
+      const recInc = recs.reduce((x, e) => x + (+e.inc || 0), 0);
+      if (!(a?.inc) && !recInc) continue;
+      const recQ = recs.reduce((x, e) => x + (+e.qty || 0), 0);
+      const incRecs = recs.filter((e) => +e.inc);
+      const incQ = incRecs.reduce((x, e) => x + (+e.qty || 0), 0);
+      const effP = incQ ? incRecs.reduce((x, e) => x + (+e.qty || 0) * (e.eff ?? C.effPrice(e)), 0) / incQ : null;
+      out.push({ site: s, fuel: f, openQty: a?.qty || 0, rawPrice: a?.rawPrice, openPrice: a?.price, openInc: a?.inc || 0, recQ, incQ, recInc, effP, total: (a?.inc || 0) + recInc, noIncQ: recQ - incQ });
+    }
+  }
+  return out;
+}
+function incTableHTML() {
+  const rows = incRows();
+  if (!rows.length) return '';
+  const tot = rows.reduce((a, r) => ({ o: a.o + r.openInc, r: a.r + r.recInc, t: a.t + r.total }), { o: 0, r: 0, t: 0 });
+  const byF = {};
+  rows.forEach((r) => { const b = (byF[r.fuel] ??= { o: 0, r: 0, t: 0 }); b.o += r.openInc; b.r += r.recInc; b.t += r.total; });
+  const fuelRow = (f) => { const b = byF[f]; if (!b) return ''; return `<tr class="daybreak"><td colspan="2"><b>${FUEL_NAME[f]} 소계</b></td><td></td><td class="n"><b>${fmt(b.o)}</b></td><td></td><td></td><td class="n"><b>${fmt(b.r)}</b></td><td></td><td class="n"><b>${fmt(b.t)}</b></td></tr>`; };
+  return `<section class="panel"><h2>${incLabel()} 보전 배분</h2>
+    <p class="sub">저장소마다 받은 inc 보전금액입니다. <b>기초보전</b>은 전월 말 재고 금액에서 빼서 시작 단가를 내리고, <b>입고보전</b>은 그 입고 건의 사입단가에서 빼서 적용단가로 넣습니다. 수량은 바뀌지 않습니다.</p>
+    <div class="tablewrap" style="max-height:none"><table class="inctab">
+      <thead><tr><th>저장소</th><th>유종</th><th class="n">전월 말 기초 (L · 단가)</th><th class="n">기초보전 (원)</th><th class="n">보전 후 시작 단가</th><th class="n">입고 (L)</th><th class="n">입고보전 (원)</th><th class="n">입고 적용단가</th><th class="n">합계 (원)</th></tr></thead>
+      <tbody>${['K', 'D', 'G'].flatMap((f) => [...rows.filter((r) => r.fuel === f).map((r) => `<tr><td><b>${r.site}</b></td><td><span class="inline"><span class="dot" style="background:${FUEL_VAR[f]}"></span>${FUEL_NAME[f]}</span></td><td class="n">${fmt(r.openQty)}L · ${fmtP(r.rawPrice)}</td><td class="n">${r.openInc ? fmt(r.openInc) : '–'}</td><td class="n"><b>${fmtP(r.openPrice)}</b></td><td class="n">${fmt(r.recQ)}${r.noIncQ > 0.5 && r.incQ ? `<br><small class="muted">보전 없음 ${fmt(r.noIncQ)}L</small>` : ''}</td><td class="n">${r.recInc ? fmt(r.recInc) : '–'}</td><td class="n">${r.effP != null ? `<b>${fmtP(r.effP)}</b>` : '–'}</td><td class="n"><b>${fmt(r.total)}</b></td></tr>`), fuelRow(f)]).join('')}</tbody>
+      <tfoot><tr><td colspan="2">합계</td><td></td><td class="n">${fmt(tot.o)}</td><td></td><td></td><td class="n">${fmt(tot.r)}</td><td></td><td class="n"><b>${fmt(tot.t)}</b></td></tr></tfoot>
+    </table></div></section>`;
+}
+
 function viewToggle() {
   const v = state.ledgerView || 'side';
   return `<div class="viewtog" role="group" aria-label="원장 보기 방식"><button data-view="side" aria-pressed="${v === 'side'}">유종 양옆으로</button><button data-view="detail" aria-pressed="${v === 'detail'}">유종별 자세히</button></div>`;
@@ -1233,13 +1310,20 @@ function ledgerSideHTML(site, L) {
       const r = L.rows.find((x) => x.date === d.date && x.fuel === f);
       if (!r) return `<td class="gs"></td><td></td><td></td><td class="key"></td><td class="key"></td><td></td>`;
       const iss = issuesBy[`${d.date}|${f}`] || [];
-      const recP = r.receipts.map((x) => (x.price ? '@' + fmt(x.price, 2) : '<span class="badge crit">단가 미입력</span>')).join('<br>');
+      const recP = r.receipts.map((x) => (x.price ? '@' + fmt(x.eff ?? x.price, 2) + incMark(x) : '<span class="badge crit">단가 미입력</span>')).join('<br>');
       const sub = [cap[f] ? fmt(pct(r.closeQty, cap[f]), 1) + '%' : '', r.adj ? '증감 ' + signed(r.adj) : ''].filter(Boolean).join(' · ');
       const chk = iss.length ? iss.map((i) => `<span class="badge ${i.type === 'book' ? 'warn' : 'crit'}" title="${esc(i.msg)}">${i.type === 'book' ? '!' : '⚠'}</span>`).join(' ') : '<span class="badge ok" title="원본 금일재고와 일치">✓</span>';
       return `<td class="n gs">${r.inQty ? fmt(r.inQty) : ''}${recP ? `<small>${recP}</small>` : ''}</td><td class="n">${r.outQty ? fmt(r.outQty) : ''}</td><td class="dest">${destHTML(r.outflows)}</td><td class="n key"><b>${fmt(r.closeQty)}</b>${sub ? `<small>${sub}</small>` : ''}</td><td class="n key"><b>${fmtP(r.price)}</b></td><td>${chk}</td>`;
     }).join('');
     return `<tr><td class="stick date">${md(d.date)}(${dow(d.date)})${d.note ? `<small>${esc(d.note)}</small>` : ''}</td>${cells}</tr>`;
   }).join('');
+  // 맨 위 '기초' 줄: 전월 말 재고·단가, inc 기초보전이 있으면 보전 전→후 단가
+  const openRow = L.openingAdj && !L.history ? `<tr class="openrow"><td class="stick date">기초<small>${md(L.days[0].date)} 시작 전</small></td>${fuels.map((f) => {
+    const a = L.openingAdj[f];
+    if (!a || !a.qty) return `<td class="gs"></td><td></td><td></td><td class="key"></td><td class="key"></td><td></td>`;
+    const note = a.inc ? `<small><b>${incLabel()} 기초보전 ${fmt(a.inc)}원</b><br>${fmtP(a.rawPrice)} → ${fmtP(a.price)}</small>` : '<small class="muted">전월 마감 단가 그대로</small>';
+    return `<td class="gs"></td><td></td><td class="dest">${note}</td><td class="n key"><b>${fmt(a.qty)}</b></td><td class="n key"><b>${fmtP(a.price)}</b>${a.inc ? `<small>보전 전 ${fmtP(a.rawPrice)}</small>` : ''}</td><td></td>`;
+  }).join('')}</tr>` : '';
   const foot = fuels.map((f) => {
     const rs = L.rows.filter((x) => x.fuel === f); const lr = rs.at(-1);
     return `<td class="n gs">${fmt(rs.reduce((a, x) => a + x.inQty, 0))}</td><td class="n">${fmt(rs.reduce((a, x) => a + x.outQty, 0))}</td><td></td><td class="n key">${fmt(lr?.closeQty)}</td><td class="n key">${fmtP(lr?.price)}</td><td></td>`;
@@ -1247,7 +1331,7 @@ function ledgerSideHTML(site, L) {
   return `${viewToggle()}<p class="hint">같은 날짜의 ${fuels.map((f) => FUEL_NAME[f]).join('·')}를 한 줄에 나란히 보여줍니다. 재고금액·출고원가·원본 금일재고는 '유종별 자세히'에서 볼 수 있습니다.</p>
     <div class="tablewrap"><table class="ledger side">
       <thead><tr class="grp"><th rowspan="2" class="stick">일자</th>${head1}</tr><tr>${head2}</tr></thead>
-      <tbody>${body}</tbody>
+      <tbody>${openRow}${body}</tbody>
       <tfoot><tr><td class="stick">합계</td>${foot}</tr></tfoot>
     </table></div>`;
 }
@@ -1261,16 +1345,18 @@ function ledgerHTML(site, L) {
   for (const f of fuels) {
     const rows = L.rows.filter((r) => r.fuel === f);
     const tot = rows.reduce((a, r) => ({ in: a.in + r.inQty, out: a.out + r.outQty, adj: a.adj + r.adj, outAmt: a.outAmt + (r.outAmt || 0) }), { in: 0, out: 0, adj: 0, outAmt: 0 });
+    const oa = L.openingAdj?.[f];
+    const openRow = oa && oa.qty && !L.history ? `<tr class="openrow"><td class="stick date">기초</td><td class="n gs">${fmt(oa.qty)}</td><td></td><td class="n">${oa.inc ? `<small>${incLabel()} 기초보전<br>−${fmt(oa.inc)}원</small>` : ''}</td><td></td><td class="dest"><small>${oa.inc ? `전월 말 ${fmtP(oa.rawPrice)} → 보전 후 ${fmtP(oa.price)}` : '전월 마감 단가 그대로'}</small></td><td></td><td class="n gs key"><b>${fmt(oa.qty)}</b></td><td class="n">${cap[f] ? fmt(pct(oa.qty, cap[f]), 1) : '–'}</td><td class="n key"><b>${fmtP(oa.price)}</b></td><td class="n">${fmt(oa.qty * (oa.price || 0))}</td><td class="n gs"></td><td class="n gs"></td><td></td></tr>` : '';
     html += `<h3 class="fuel-h"><span class="dot" style="background:${FUEL_VAR[f]}"></span>${FUEL_NAME[f]}</h3>
     <div class="tablewrap"><table class="ledger">
       <thead>
         <tr class="grp"><th rowspan="2" class="stick">일자</th><th colspan="6" class="gs">입출고</th><th colspan="4" class="gs">마감</th><th class="gs">원가</th><th colspan="2" class="gs">원본 대조</th></tr>
         <tr><th class="n gs">전일재고 (L)</th><th class="n">입고 (L)</th><th class="n">사입단가 (원/L)</th><th class="n">출고 (L)</th><th>출고처 (L)</th><th class="n">증감 (L)</th><th class="n gs key">마감재고 (L)</th><th class="n">재고율 (%)</th><th class="n key">복합단가 (원/L)</th><th class="n">재고금액 (원)</th><th class="n gs">출고원가 (원)</th><th class="n gs">금일재고 (L)</th><th>검증</th></tr>
       </thead>
-      <tbody>${rows.map((r) => {
+      <tbody>${openRow}${rows.map((r) => {
         const iss = issuesBy[`${r.date}|${f}`] || [];
         const bookOk = r.srcBook == null || Math.abs(r.srcBook - r.closeQty) < 0.5;
-        const recP = r.receipts.length ? r.receipts.map((x) => x.price ? fmt(x.price, 2) : '<span class="badge crit">미입력</span>').join('<br>') : '';
+        const recP = r.receipts.length ? r.receipts.map((x) => x.price ? fmt(x.eff ?? x.price, 2) + incMark(x) : '<span class="badge crit">미입력</span>').join('<br>') : '';
         const chk = iss.length ? iss.map((i) => `<span class="badge ${i.type === 'book' ? 'warn' : 'crit'}" title="${esc(i.msg)}">${i.type === 'book' ? '! 대조' : '⚠ 입력'}</span>`).join(' ') : '<span class="badge ok">✓ 일치</span>';
         return `<tr><td class="stick date">${md(r.date)}(${dow(r.date)})</td><td class="n gs">${fmt(r.openQty)}</td><td class="n">${r.inQty ? fmt(r.inQty) : ''}</td><td class="n">${recP}</td>
           <td class="n">${r.outQty ? fmt(r.outQty) : ''}</td><td class="dest">${destHTML(r.outflows)}</td><td class="n">${r.adj ? signed(r.adj) : ''}</td><td class="n gs key"><b>${fmt(r.closeQty)}</b></td>
@@ -1320,17 +1406,19 @@ function entriesHTML(site, L) {
         <td><select data-e="${e.id}" data-k="type" aria-label="구분"><option value="buy"${e.type === 'buy' ? ' selected' : ''}>매입</option><option value="adj"${e.type === 'adj' ? ' selected' : ''}>증감(수량만)</option></select></td>
         <td class="n"><input type="number" data-e="${e.id}" data-k="qty" value="${e.qty ?? ''}" step="1" aria-label="수량"></td>
         <td class="n">${e.type === 'buy' ? `<input type="number" data-e="${e.id}" data-k="price" value="${e.price ?? ''}" step="0.01" placeholder="원/L" class="${e.price > 0 ? '' : 'need'}" aria-label="사입단가">` : '<span class="hint">단가 없음</span>'}</td>
-        <td class="n">${e.type === 'buy' && e.price > 0 ? fmt((+e.qty || 0) * e.price) : ''}</td>
+        <td class="n">${e.type === 'buy' ? `<input type="number" data-e="${e.id}" data-k="inc" value="${e.inc ? +(+e.inc).toFixed(2) : ''}" step="1" placeholder="원" aria-label="inc 보전금액" title="이 입고 건에 주는 inc 보전금액(원). 적용단가 = 사입단가 − 보전금액 ÷ 수량">` : ''}</td>
+        <td class="n">${e.type === 'buy' && e.price > 0 ? (e.inc ? `<b>${fmt(C.effPrice(e), 2)}</b><br><small class="muted">−${fmt(e.inc / (+e.qty || 1), 2)}/L</small>` : fmt(e.price, 2)) : ''}</td>
+        <td class="n">${e.type === 'buy' && e.price > 0 ? fmt((+e.qty || 0) * C.effPrice(e)) : ''}</td>
         <td>${i === 0 ? status : ''}</td>
         <td><button class="ghost" data-split="${k}" title="같은 날 입고 건 추가">+ 건 추가</button><button class="ghost" data-del="${e.id}" title="이 행 삭제" aria-label="삭제">✕</button></td>
-      </tr>`).join('') || `<tr class="daybreak"><td>${md(date)}(${dow(date)})</td><td>${FUEL_NAME[fuel]}</td><td class="n">${fmt(src)}</td><td colspan="4" class="muted">입력 행 없음</td><td><span class="badge crit">⚠ ${fmt(src)}L 미입력</span></td><td><button class="ghost" data-split="${k}">+ 건 추가</button></td></tr>`;
+      </tr>`).join('') || `<tr class="daybreak"><td>${md(date)}(${dow(date)})</td><td>${FUEL_NAME[fuel]}</td><td class="n">${fmt(src)}</td><td colspan="6" class="muted">입력 행 없음</td><td><span class="badge crit">⚠ ${fmt(src)}L 미입력</span></td><td><button class="ghost" data-split="${k}">+ 건 추가</button></td></tr>`;
   }).join('');
   const fuelOpts = C.FUELS.map((f) => `<option value="${f}">${FUEL_NAME[f]}</option>`).join('');
   const dateOpts = dates.map((d) => `<option value="${d}">${md(d)}(${dow(d)})</option>`).join('');
-  return `<p class="hint">원본에 입고가 있는 날은 행이 자동으로 생깁니다. 사입단가만 입력하세요. 하루에 여러 번 들어왔으면 <b>+ 건 추가</b>로 나눠서 수량·단가를 각각 넣으면 가중평균으로 계산됩니다. 실재고 조정분은 구분을 <b>증감</b>으로 바꾸세요.</p>
+  return `<p class="hint">원본에 입고가 있는 날은 행이 자동으로 생깁니다. 사입단가(수송내역서 최종단가)를 넣고, inc 보전이 있으면 그 건에 주는 <b>보전금액(원)</b>을 넣으세요. 적용단가 = 사입단가 − 보전금액 ÷ 수량으로 복합단가에 들어갑니다. 하루에 여러 번 들어왔으면 <b>+ 건 추가</b>로 나눠서 넣으면 가중평균으로 계산됩니다. 실재고 조정분은 구분을 <b>증감</b>으로 바꾸세요.</p>
     <div class="tablewrap"><table>
-      <thead><tr><th>일자</th><th>유종</th><th class="n">원본 입고 (L)</th><th>구분</th><th class="n">수량 (L)</th><th class="n">사입단가 (원/L)</th><th class="n">매입금액 (원)</th><th>원본 대조</th><th></th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="9" class="empty">이달 입고가 없습니다.</td></tr>'}</tbody>
+      <thead><tr><th>일자</th><th>유종</th><th class="n">원본 입고 (L)</th><th>구분</th><th class="n">수량 (L)</th><th class="n">사입단가 (원/L)</th><th class="n">inc 보전 (원)</th><th class="n">적용단가 (원/L)</th><th class="n">매입금액 (원)</th><th>원본 대조</th><th></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="11" class="empty">이달 입고가 없습니다.</td></tr>'}</tbody>
     </table></div>
     <div class="inline" style="margin-top:12px;flex-wrap:wrap">
       <span class="hint">원본에 없는 입고·증감 추가:</span>
@@ -1374,10 +1462,13 @@ function openingBox(site, L) {
   const cells = (fuels.length ? fuels : ['K', 'D']).map((f) => {
     const o = { ...(eff[f] || {}), priceSrc: info[f]?.src };
     const need = (o.qty || 0) > 0 && !(o.price > 0);
+    const a = L.openingAdj?.[f];
+    const incNote = a?.inc ? `<span class="badge ok">${incLabel()} 기초보전</span> ${fmtP(a.rawPrice)} − ${fmt(a.inc)}원 ÷ ${fmt(a.qty)}L = 시작 단가 <b>${fmtP(a.price)}</b>원` : '';
     return `<div class="ob-item"><span class="inline"><span class="dot" style="background:${FUEL_VAR[f]}"></span><b>${FUEL_NAME[f]}</b></span>
       <label>기초재고 <input type="number" data-open="${site}|${f}|qty" value="${o.qty ?? ''}" aria-label="${FUEL_NAME[f]} 기초재고">L</label>
       <label>기초단가 <input type="number" step="0.0001" data-open="${site}|${f}|price" value="${o.ownPrice ?? o.price ?? ''}" class="${need ? 'need' : ''}" placeholder="원/L" aria-label="${FUEL_NAME[f]} 기초단가">원</label>
-      <span class="hint">${need ? '<span class="badge crit">⚠ 기초단가를 입력하세요</span>' : L.pooled ? `<span class="badge ok">통합 단가</span> 세 저장소 합산 시작 단가 <b>${fmtP(o.price)}</b>원` : esc(o.priceSrc || (o.price > 0 ? '직접 입력' : ''))}</span></div>`;
+      <label title="전월 말 재고 금액에서 빼는 보전금액. 수량은 그대로, 시작 단가만 내려갑니다">inc 보전 <input type="number" step="0.01" data-open="${site}|${f}|inc" value="${o.inc ? +(+o.inc).toFixed(2) : ''}" placeholder="원" aria-label="${FUEL_NAME[f]} inc 기초 보전금액">원</label>
+      <span class="hint">${need ? '<span class="badge crit">⚠ 기초단가를 입력하세요</span>' : incNote || (L.pooled ? `<span class="badge ok">통합 단가</span> 세 저장소 합산 시작 단가 <b>${fmtP(o.price)}</b>원` : esc(o.priceSrc || (o.price > 0 ? '직접 입력' : '')))}</span></div>`;
   }).join('');
   if (L.history) return `<div class="openbox"><div class="ob-title">${state.month.replace('-', '년 ')}월 기초값 <span class="hint">(기존 관리파일 기준, 수정 불가)</span></div>${(fuels.length ? fuels : ['K', 'D']).map((f) => `<div class="ob-item"><span class="inline"><span class="dot" style="background:${FUEL_VAR[f]}"></span><b>${FUEL_NAME[f]}</b></span><span>기초재고 <b>${fmt(eff[f]?.qty)}</b>L</span><span>기초단가 <b>${fmtP(eff[f]?.price)}</b>원</span></div>`).join('')}</div>`;
   return `<div class="openbox"><div class="ob-title">${state.month.replace('-', '년 ')}월 기초값 <span class="hint">(전월 말 재고와 복합단가. 전월 자료가 있으면 자동으로 이어받고, 직접 넣으면 그 값을 씀)</span></div>${cells}</div>`;
@@ -1390,10 +1481,11 @@ function settingsHTML() {
   const opening = sites.map((s) => {
     const mc = monthCfg(s);
     return `<div style="margin-bottom:16px"><h3 style="font-size:14px;margin:0 0 8px">${s}</h3>
-      <div class="grid-form"><span class="h">유종</span><span class="h">기초재고(L)</span><span class="h">기초단가(원/L)</span><span class="h">탱크용량(L)</span>
+      <div class="grid-form"><span class="h">유종</span><span class="h">기초재고(L)</span><span class="h">기초단가(원/L)</span><span class="h">inc 보전(원)</span><span class="h">탱크용량(L)</span>
       ${C.FUELS.map((f) => `<span class="inline"><span class="dot" style="background:${FUEL_VAR[f]}"></span>${FUEL_NAME[f]}</span>
         <input type="number" data-open="${s}|${f}|qty" value="${state.ledgers[s]?.opening?.[f]?.qty ?? ''}" aria-label="${s} ${FUEL_NAME[f]} 기초재고">
         <input type="number" step="0.0001" data-open="${s}|${f}|price" value="${state.ledgers[s]?.opening?.[f]?.price ?? ''}" class="${(state.ledgers[s]?.opening?.[f]?.qty > 0 && !(state.ledgers[s]?.opening?.[f]?.price > 0)) ? 'need' : ''}" aria-label="${s} ${FUEL_NAME[f]} 기초단가">
+        <input type="number" step="0.01" data-open="${s}|${f}|inc" value="${state.ledgers[s]?.opening?.[f]?.inc ? +(+state.ledgers[s].opening[f].inc).toFixed(2) : ''}" aria-label="${s} ${FUEL_NAME[f]} inc 기초 보전금액">
         <input type="number" data-cap="${s}|${f}" value="${state.cfg.capacity[s]?.[f] ?? ''}" aria-label="${s} ${FUEL_NAME[f]} 탱크용량">`).join('')}
       </div></div>`;
   }).join('');
@@ -1429,14 +1521,15 @@ function lineChart(el, series, yFmt, zeroBase) {
   const vals = series.flatMap((s) => s.pts.map((p) => p.y)).filter((v) => v != null && isFinite(v));
   if (!vals.length) { el.insertAdjacentHTML('beforeend', '<div class="empty">단가 미입력</div>'); return; }
   let lo = zeroBase ? 0 : Math.min(...vals), hi = Math.max(...vals);
-  if (hi === lo) { hi += zeroBase ? 1 : 5; lo -= zeroBase ? 0 : 5; }
+  // 한 달 내내 같은 값(소수점 끝자리 오차만 있는 경우 포함)이면 위아래 여유를 둠
+  if (hi - lo <= Math.max(Math.abs(hi), 1) * 1e-9) { hi += zeroBase ? 1 : 5; lo -= zeroBase ? 0 : 5; }
   const pad = (hi - lo) * 0.08; hi += pad; if (!zeroBase) lo -= pad;
   const step = niceStep((hi - lo) / 4);
   lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
   const X = (i) => m.l + (xs.length === 1 ? (W - m.l - m.r) / 2 : (i * (W - m.l - m.r)) / (xs.length - 1));
   const Y = (v) => m.t + (1 - (v - lo) / (hi - lo)) * (H - m.t - m.b);
   let g = '';
-  for (let v = lo; v <= hi + 1e-9; v += step) {
+  for (let v = lo, k = 0; v <= hi + 1e-9 && k < 50; v += step, k++) {
     g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width="1"/>`;
     g += `<text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--text-3)">${shortNum(v)}</text>`;
   }
@@ -1812,33 +1905,43 @@ $('#btnExcel').onclick = () => {
     const cap = state.cfg.capacity[s] || {};
     const last = L.days.at(-1).date;
     // 표 하나: 구분(출고/일계) · 일자 · 유종이 모든 행에 있어 필터로 원하는 것만 볼 수 있음
-    const cols = [{ h: '구분' }, { h: '일자' }, { h: '유종' }, { h: '출고처' }, { h: '출고 (L)', num: 1 }, { h: '전일재고 (L)', num: 1 }, { h: '입고 (L)', num: 1 }, { h: '사입단가 (원/L)', num: 1 }, { h: '증감 (L)', num: 1 }, { h: '마감재고 (L)', num: 1 }, { h: '재고율', num: 1 }, { h: '복합단가 (원/L)', num: 1 }, { h: '재고금액 (원)', num: 1 }, { h: '출고원가 (원)', num: 1 }, { h: '원본 금일재고 (L)', num: 1 }, { h: '차이 (L)', num: 1 }];
-    const sh = XL.sheet([7, 11, 6, 16, 11, 13, 11, 14, 9, 13, 8, 14, 16, 15, 15, 9]);
-    XL.titleBlock(sh, `${s}저장소 일별 원장`, `${monthLabel} · ${md(last)}(${dow(last)})까지 · 원본 ${state.parsed[s].fileName} · 구분 필터: '일계'는 하루 한 줄 재고, '출고'는 거래처별 출고`, cols.length);
+    const cols = [{ h: '구분' }, { h: '일자' }, { h: '유종' }, { h: '출고처' }, { h: '출고 (L)', num: 1 }, { h: '전일재고 (L)', num: 1 }, { h: '입고 (L)', num: 1 }, { h: '사입단가 (원/L)', num: 1 }, { h: 'inc 보전 (원)', num: 1 }, { h: '적용단가 (원/L)', num: 1 }, { h: '증감 (L)', num: 1 }, { h: '마감재고 (L)', num: 1 }, { h: '재고율', num: 1 }, { h: '복합단가 (원/L)', num: 1 }, { h: '재고금액 (원)', num: 1 }, { h: '출고원가 (원)', num: 1 }, { h: '원본 금일재고 (L)', num: 1 }, { h: '차이 (L)', num: 1 }];
+    const sh = XL.sheet([7, 11, 6, 18, 11, 13, 11, 14, 13, 14, 9, 13, 8, 14, 16, 15, 15, 9]);
+    XL.titleBlock(sh, `${s}저장소 일별 원장`, `${monthLabel} · ${md(last)}(${dow(last)})까지 · 원본 ${state.parsed[s].fileName} · 구분 필터: '기초'는 전월 말 재고(+inc 기초보전), '일계'는 하루 한 줄 재고, '출고'는 거래처별 출고 · 적용단가 = 사입단가 − inc 보전 ÷ 수량`, cols.length);
     const hr = XL.header(sh, cols);
-    const SUB = 'F3F2EE';
+    const SUB = 'F3F2EE', OPEN = 'E6F6EF';
     const sub = (v, z, o = {}) => ({ v: v == null || !isFinite(v) ? null : v, z, s: S.td(true, { bold: true, fill: SUB, ...o }) });
     const subT = (v, o = {}) => ({ v, s: S.td(false, { bold: true, fill: SUB, ...o }) });
     for (const f of L.active) {
+      // 기초 행: 전월 말 재고·단가, inc 기초보전이 있으면 보전 후 시작 단가
+      const oa = L.openingAdj?.[f];
+      if (oa && oa.qty && !L.history) {
+        const ob = (v, z) => sub(v, z, { fill: OPEN }), obT = (v) => subT(v, { fill: OPEN });
+        sh.add([obT('기초'), { v: serial(L.days[0].date), z: Z.D, s: S.td(false, { bold: true, fill: OPEN }) }, obT(FUEL_NAME[f]), obT(oa.inc ? `${incLabel()} 기초보전 (전월 말 단가 → 시작 단가)` : '전월 마감 이월'), ob(null), ob(oa.qty, Z.L), ob(null), ob(oa.rawPrice, Z.P), ob(oa.inc || null, Z.W), ob(oa.price, Z.P), ob(null), ob(oa.qty, Z.L), ob(cap[f] ? oa.qty / cap[f] : null, Z.R), ob(oa.price, Z.P), ob(oa.qty * (oa.price || 0), Z.W), ob(null), ob(null), ob(null)], 20);
+      }
       for (const r of L.rows.filter((x) => x.fuel === f)) {
         const day = { v: serial(r.date), z: Z.D };
         // 거래처별 출고 행
         for (const [name, q] of destList(r.outflows)) {
-          sh.add([t('출고', { color: '6B6A65' }), { ...day, s: S.td(false) }, t(FUEL_NAME[f]), t(name), n(q, Z.L), n(null), n(null), n(null), n(null), n(null), n(null), n(null), n(null), n(q * (r.price || 0), Z.W), n(null), n(null)], 19);
+          sh.add([t('출고', { color: '6B6A65' }), { ...day, s: S.td(false) }, t(FUEL_NAME[f]), t(name), n(q, Z.L), n(null), n(null), n(null), n(null), n(null), n(null), n(null), n(null), n(null), n(null), n(q * (r.price || 0), Z.W), n(null), n(null)], 19);
         }
         // 일계 행: 그날 재고 계산 (전일재고 + 입고 − 출고 ± 증감 = 마감재고)
         const prices = r.receipts.map((x) => x.price);
-        const priceCell = !r.receipts.length ? sub(null) : prices.length === 1 && prices[0] > 0 ? sub(prices[0], Z.P) : subT(prices.map((p) => (p > 0 ? fmt(p, 2) : '미입력')).join(' / '), { color: prices.some((p) => !(p > 0)) ? 'C62F2F' : undefined });
-        if (priceCell.s && typeof priceCell.v === 'string') priceCell.s.alignment = { horizontal: 'right', vertical: 'center' };
+        const effs = r.receipts.map((x) => x.eff ?? x.price);
+        const incSum = r.receipts.reduce((a, x) => a + (+x.inc || 0), 0);
+        const pcell = (arr) => !r.receipts.length ? sub(null) : arr.length === 1 && arr[0] > 0 ? sub(arr[0], Z.P) : subT(arr.map((p) => (p > 0 ? fmt(p, 2) : '미입력')).join(' / '), { color: arr.some((p) => !(p > 0)) ? 'C62F2F' : undefined });
+        const priceCell = pcell(prices), effCell = pcell(effs);
+        [priceCell, effCell].forEach((c) => { if (c.s && typeof c.v === 'string') c.s.alignment = { horizontal: 'right', vertical: 'center' }; });
         const diff = r.srcBook == null ? null : r.closeQty - r.srcBook;
-        sh.add([subT('일계'), { ...day, s: S.td(false, { bold: true, fill: SUB }) }, subT(FUEL_NAME[f]), subT(null), sub(r.outQty || null, Z.L), sub(r.openQty, Z.L), sub(r.inQty || null, Z.L), priceCell, sub(r.adj || null, '+#,##0;-#,##0'), sub(r.closeQty, Z.L), sub(cap[f] ? r.closeQty / cap[f] : null, Z.R), sub(r.price, Z.P), sub(r.closeAmt, Z.W), sub(r.outAmt || null, Z.W), sub(r.srcBook, Z.L, { color: '6B6A65' }), sub(diff, '+#,##0;-#,##0;0', Math.abs(diff || 0) > 0.5 ? { color: 'C62F2F' } : { color: '6B6A65' })], 20);
+        sh.add([subT('일계'), { ...day, s: S.td(false, { bold: true, fill: SUB }) }, subT(FUEL_NAME[f]), subT(null), sub(r.outQty || null, Z.L), sub(r.openQty, Z.L), sub(r.inQty || null, Z.L), priceCell, sub(incSum || null, Z.W), effCell, sub(r.adj || null, '+#,##0;-#,##0'), sub(r.closeQty, Z.L), sub(cap[f] ? r.closeQty / cap[f] : null, Z.R), sub(r.price, Z.P), sub(r.closeAmt, Z.W), sub(r.outAmt || null, Z.W), sub(r.srcBook, Z.L, { color: '6B6A65' }), sub(diff, '+#,##0;-#,##0;0', Math.abs(diff || 0) > 0.5 ? { color: 'C62F2F' } : { color: '6B6A65' })], 20);
       }
     }
     sh.filter = XLSX.utils.encode_range({ s: { r: hr, c: 0 }, e: { r: Math.max(sh.rows.length - 1, hr), c: cols.length - 1 } });
     // 월 합계 (필터 범위 밖)
     for (const f of L.active) {
       const rs = L.rows.filter((x) => x.fuel === f); const lr = rs.at(-1);
-      sh.add([{ v: '월 합계', s: S.total(false) }, { v: '', s: S.total() }, { v: FUEL_NAME[f], s: S.total(false) }, { v: '', s: S.total() }, { v: sumBy(rs, (x) => x.outQty), z: Z.L, s: S.total(true) }, { v: rs[0]?.openQty, z: Z.L, s: S.total(true) }, { v: sumBy(rs, (x) => x.inQty), z: Z.L, s: S.total(true) }, { v: '', s: S.total(true) }, { v: sumBy(rs, (x) => x.adj) || null, z: '+#,##0;-#,##0', s: S.total(true) }, { v: lr?.closeQty, z: Z.L, s: S.total(true) }, { v: cap[f] && lr ? lr.closeQty / cap[f] : null, z: Z.R, s: S.total(true) }, { v: lr?.price, z: Z.P, s: S.total(true) }, { v: lr?.closeAmt, z: Z.W, s: S.total(true) }, { v: sumBy(rs, (x) => x.outAmt), z: Z.W, s: S.total(true) }, { v: '', s: S.total(true) }, { v: '', s: S.total(true) }], 21);
+      const incAll = (L.openingAdj?.[f]?.inc || 0) + sumBy(rs, (x) => x.receipts.reduce((a, e) => a + (+e.inc || 0), 0));
+      sh.add([{ v: '월 합계', s: S.total(false) }, { v: '', s: S.total() }, { v: FUEL_NAME[f], s: S.total(false) }, { v: incAll ? 'inc 보전 합계 = 기초보전 + 입고보전' : '', s: S.total(false) }, { v: sumBy(rs, (x) => x.outQty), z: Z.L, s: S.total(true) }, { v: rs[0]?.openQty, z: Z.L, s: S.total(true) }, { v: sumBy(rs, (x) => x.inQty), z: Z.L, s: S.total(true) }, { v: '', s: S.total(true) }, { v: incAll || null, z: Z.W, s: S.total(true) }, { v: '', s: S.total(true) }, { v: sumBy(rs, (x) => x.adj) || null, z: '+#,##0;-#,##0', s: S.total(true) }, { v: lr?.closeQty, z: Z.L, s: S.total(true) }, { v: cap[f] && lr ? lr.closeQty / cap[f] : null, z: Z.R, s: S.total(true) }, { v: lr?.price, z: Z.P, s: S.total(true) }, { v: lr?.closeAmt, z: Z.W, s: S.total(true) }, { v: sumBy(rs, (x) => x.outAmt), z: Z.W, s: S.total(true) }, { v: '', s: S.total(true) }, { v: '', s: S.total(true) }], 21);
     }
     sh.blank(14);
     XLSX.utils.book_append_sheet(wb, sh.build(), s);
@@ -1895,21 +1998,48 @@ $('#btnExcel').onclick = () => {
 
   // 5) 입고내역
   {
-    const cols = [{ h: '저장소' }, { h: '일자' }, { h: '유종' }, { h: '구분' }, { h: '수량 (L)', num: 1 }, { h: '사입단가 (원/L)', num: 1 }, { h: '매입금액 (원)', num: 1 }];
-    const sh = XL.sheet([10, 11, 7, 8, 12, 15, 17]);
-    XL.titleBlock(sh, '입고 내역', `${monthLabel} · 매입은 사입단가로 복합단가에 반영, 증감은 수량만 반영`, cols.length);
+    const cols = [{ h: '저장소' }, { h: '일자' }, { h: '유종' }, { h: '구분' }, { h: '수량 (L)', num: 1 }, { h: '사입단가 (원/L)', num: 1 }, { h: 'inc 보전 (원)', num: 1 }, { h: '적용단가 (원/L)', num: 1 }, { h: '매입금액 (원)', num: 1 }];
+    const sh = XL.sheet([10, 11, 7, 9, 12, 15, 14, 15, 17]);
+    XL.titleBlock(sh, '입고 내역', `${monthLabel} · 매입은 적용단가(사입단가 − inc 보전 ÷ 수량)로 복합단가에 반영, 증감은 수량만 반영 · '기초보전'은 전월 말 재고에 준 inc`, cols.length);
     const hr = XL.header(sh, cols);
     const all = [];
-    for (const s of sites) for (const e of [...entriesOf(s)].sort((a, b) => a.date.localeCompare(b.date) || a.fuel.localeCompare(b.fuel))) all.push({ s, e });
+    for (const s of sites) {
+      const L = state.ledgers[s];
+      for (const f of C.FUELS) { const a = L.openingAdj?.[f]; if (a?.inc && !L.history) all.push({ s, e: { type: 'open', date: L.days[0].date, fuel: f, qty: a.qty, price: a.rawPrice, inc: a.inc, eff: a.price } }); }
+      for (const e of [...entriesOf(s)].sort((a, b) => a.date.localeCompare(b.date) || a.fuel.localeCompare(b.fuel))) all.push({ s, e });
+    }
     for (const { s, e } of all) {
-      const buy = e.type === 'buy';
-      sh.add([t(s, { bold: true }), { v: serial(e.date), z: Z.D, s: S.td(false) }, t(FUEL_NAME[e.fuel]), t(buy ? '매입' : '증감', buy ? {} : { color: '6B6A65' }), n(+e.qty || null, buy ? Z.L : '+#,##0;-#,##0'), buy ? (e.price > 0 ? n(e.price, Z.P) : t('미입력', { color: 'C62F2F', bold: true })) : n(null), n(buy && e.price > 0 ? e.qty * e.price : null, Z.W)], 19);
+      const buy = e.type === 'buy', open = e.type === 'open';
+      const eff = open ? e.eff : C.effPrice(e);
+      sh.add([t(s, { bold: true }), { v: serial(e.date), z: Z.D, s: S.td(false) }, t(FUEL_NAME[e.fuel]), t(open ? '기초보전' : buy ? '매입' : '증감', buy ? {} : { color: open ? '1D6F42' : '6B6A65', bold: open }), n(+e.qty || null, buy || open ? Z.L : '+#,##0;-#,##0'), buy || open ? (e.price > 0 ? n(e.price, Z.P) : t('미입력', { color: 'C62F2F', bold: true })) : n(null), n(+e.inc || null, Z.W), n((buy || open) && e.price > 0 ? eff : null, Z.P, { bold: !!e.inc }), n(buy && e.price > 0 ? e.qty * eff : null, Z.W)], 19);
     }
     sh.filter = XLSX.utils.encode_range({ s: { r: hr, c: 0 }, e: { r: Math.max(sh.rows.length - 1, hr), c: cols.length - 1 } });
     const buys = all.filter(({ e }) => e.type === 'buy');
-    sh.add([{ v: '매입 합계', s: S.total(false) }, { v: '', s: S.total() }, { v: '', s: S.total() }, { v: '', s: S.total() }, { v: sumBy(buys, ({ e }) => +e.qty), z: Z.L, s: S.total(true) }, { v: '', s: S.total(true) }, { v: sumBy(buys, ({ e }) => (e.price > 0 ? e.qty * e.price : 0)), z: Z.W, s: S.total(true) }], 21);
+    sh.add([{ v: '매입 합계', s: S.total(false) }, { v: '', s: S.total() }, { v: '', s: S.total() }, { v: '', s: S.total() }, { v: sumBy(buys, ({ e }) => +e.qty), z: Z.L, s: S.total(true) }, { v: '', s: S.total(true) }, { v: sumBy(buys, ({ e }) => +e.inc) || null, z: Z.W, s: S.total(true) }, { v: '', s: S.total(true) }, { v: sumBy(buys, ({ e }) => (e.price > 0 ? e.qty * C.effPrice(e) : 0)), z: Z.W, s: S.total(true) }], 21);
+    const incAll = sumBy(all, ({ e }) => +e.inc);
+    if (incAll) sh.add([{ v: `${incLabel()} 보전 합계 (기초보전 + 입고보전)`, s: S.total(false) }, { v: '', s: S.total() }, { v: '', s: S.total() }, { v: '', s: S.total() }, { v: '', s: S.total(true) }, { v: '', s: S.total(true) }, { v: incAll, z: Z.W, s: S.total(true) }, { v: '', s: S.total(true) }, { v: '', s: S.total(true) }], 21);
     XLSX.utils.book_append_sheet(wb, sh.build(), '입고내역');
     views.push({ freeze: hr + 1 });
+  }
+  // 6) inc 배분: 저장소·유종별 기초보전·입고보전 (보전이 있는 달만)
+  {
+    const rows = incRows();
+    if (rows.length) {
+      const cols = [{ h: '저장소' }, { h: '유종' }, { h: '전월 말 기초 (L)', num: 1 }, { h: '전월 말 단가 (원/L)', num: 1 }, { h: '기초보전 (원)', num: 1 }, { h: '보전 후 시작 단가 (원/L)', num: 1 }, { h: '입고 (L)', num: 1 }, { h: '입고보전 (원)', num: 1 }, { h: '입고 적용단가 (원/L)', num: 1 }, { h: '보전 합계 (원)', num: 1 }];
+      const sh = XL.sheet([10, 7, 14, 16, 15, 18, 13, 15, 18, 16]);
+      XL.titleBlock(sh, `${incLabel()} 보전 배분`, `${monthLabel} · 기초보전은 전월 말 재고 금액에서 빼서 시작 단가를 내리고, 입고보전은 그 입고 건의 사입단가에서 빼서 적용단가로 반영 · 수량은 바뀌지 않음`, cols.length);
+      const hr = XL.header(sh, cols);
+      for (const f of ['K', 'D', 'G']) {
+        const rs = rows.filter((r) => r.fuel === f); if (!rs.length) continue;
+        for (const r of rs) sh.add([t(r.site, { bold: true }), t(FUEL_NAME[f]), n(r.openQty, Z.L), n(r.rawPrice, Z.P), n(r.openInc || null, Z.W), n(r.openPrice, Z.P, { bold: true }), n(r.recQ, Z.L), n(r.recInc || null, Z.W), n(r.effP, Z.P, { bold: true }), n(r.total, Z.W, { bold: true })], 20);
+        const b = rs.reduce((a, r) => ({ o: a.o + r.openInc, r: a.r + r.recInc, t: a.t + r.total }), { o: 0, r: 0, t: 0 });
+        sh.add([{ v: `${FUEL_NAME[f]} 소계`, s: S.total(false) }, { v: '', s: S.total() }, { v: '', s: S.total(true) }, { v: '', s: S.total(true) }, { v: b.o, z: Z.W, s: S.total(true) }, { v: '', s: S.total(true) }, { v: '', s: S.total(true) }, { v: b.r, z: Z.W, s: S.total(true) }, { v: '', s: S.total(true) }, { v: b.t, z: Z.W, s: S.total(true) }], 21);
+      }
+      const g = rows.reduce((a, r) => ({ o: a.o + r.openInc, r: a.r + r.recInc, t: a.t + r.total }), { o: 0, r: 0, t: 0 });
+      sh.add([{ v: '합계', s: S.total(false) }, { v: '', s: S.total() }, { v: '', s: S.total(true) }, { v: '', s: S.total(true) }, { v: g.o, z: Z.W, s: S.total(true) }, { v: '', s: S.total(true) }, { v: '', s: S.total(true) }, { v: g.r, z: Z.W, s: S.total(true) }, { v: '', s: S.total(true) }, { v: g.t, z: Z.W, s: S.total(true) }], 22);
+      XLSX.utils.book_append_sheet(wb, sh.build(), 'inc배분');
+      views.push({ freeze: hr + 1 });
+    }
   }
   const out = XL.finalize(wb, views);
   download(`저장소복합단가_${state.month}.xlsx`, new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
