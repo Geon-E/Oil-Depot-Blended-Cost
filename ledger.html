@@ -420,7 +420,7 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
         const missingPrice = recs.some((x) => !(num(x.price) > 0));
         const adj = num(adjustments?.[`${d.date}|${f}`]);
         // 원본 입고 중 매입(단가)·증감으로 분류되지 않은 수량
-        const unclassified = srcIn - recQty - adj;
+        const unclassified = srcIn - recQty - Math.max(adj, 0); // 음수 증감은 원본 입고 칸과 무관
         if (unclassified > 0.5 && srcIn)
           issues.push({ date: d.date, fuel: f, type: 'price', msg: `${FUEL_NAME[f]} 원본 입고 ${fmt(srcIn)}L 중 ${fmt(unclassified)}L 사입단가 미입력` });
         if (missingPrice) issues.push({ date: d.date, fuel: f, type: 'price', msg: `${FUEL_NAME[f]} 입고 건 중 단가 미입력` });
@@ -479,7 +479,8 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
           for (const x of recs) { const q = num(x.qty); if (num(x.price) > 0) { Q += q; A += q * num(x.price); } else { const pp = Q > 0 ? A / Q : 0; Q += q; A += q * pp; } }
           const adj = num(m.adjustments?.[`${dt}|${f}`]);
           const srcIn = d.inv[f]?.in ?? 0;
-          const pend = srcIn && srcIn - recQty - adj > 0.5 ? srcIn - recQty - adj : 0;
+          const unc = srcIn - recQty - Math.max(adj, 0);
+          const pend = srcIn && unc > 0.5 ? unc : 0;
           const neutral = adj + pend; // 수량만 반영, 단가 영향 없음
           if (neutral) { const pp = Q > 0 ? A / Q : 0; Q += neutral; A += neutral * pp; }
         }
