@@ -2,7 +2,7 @@
  "app": "storeLedger",
  "version": 1,
  "month": "2026-11",
- "savedAt": "2026-12-04T01:38:07.719999Z",
+ "savedAt": "2026-12-04T06:29:51.240280Z",
  "nameMap": {},
  "capacity": {
   "단지": {
@@ -49,117 +49,130 @@
       "date": "2026-11-02",
       "fuel": "K",
       "qty": 24000,
-      "price": 1380,
+      "price": 1357.5367899999999,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "ygk8qlq",
       "date": "2026-11-02",
       "fuel": "D",
       "qty": 8000,
-      "price": 1773,
+      "price": 1750.5367899999999,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "iyri9h2",
       "date": "2026-11-05",
       "fuel": "K",
       "qty": 24000,
-      "price": 1380,
+      "price": 1357.5367899999999,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "g90sn6y",
       "date": "2026-11-05",
       "fuel": "D",
       "qty": 8028,
-      "price": 1773,
+      "price": 1750.5367899999999,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "nlahxgl",
       "date": "2026-11-10",
       "fuel": "K",
       "qty": 32000,
-      "price": 1380,
+      "price": 1357.5367899999999,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "p6og3cx",
       "date": "2026-11-12",
       "fuel": "K",
       "qty": 32000,
-      "price": 1380,
+      "price": 1357.5367899999999,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "j9mo7wz",
       "date": "2026-11-17",
       "fuel": "K",
       "qty": 24000,
-      "price": 1380,
+      "price": 1357.5367899999999,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "yccknge",
       "date": "2026-11-17",
       "fuel": "D",
       "qty": 7998,
-      "price": 1773,
+      "price": 1750.5367899999999,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "rycqhct",
       "date": "2026-11-19",
       "fuel": "K",
       "qty": 24000,
-      "price": 1380,
+      "price": 1354.5,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "l7mv2yk",
       "date": "2026-11-19",
       "fuel": "D",
       "qty": 8000,
-      "price": 1773,
+      "price": 1747.5,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "ad1126k",
       "date": "2026-11-26",
       "fuel": "K",
       "qty": 16000,
-      "price": 1380,
+      "price": 1354.5,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "ad1126d",
       "date": "2026-11-26",
       "fuel": "D",
       "qty": 16000,
-      "price": 1773,
+      "price": 1747.5,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "ad1127k",
       "date": "2026-11-27",
       "fuel": "K",
       "qty": 32000,
-      "price": 1380,
+      "price": 1354.5,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      }
     ]
    },
@@ -186,9 +199,10 @@
       "date": "2026-11-04",
       "fuel": "K",
       "qty": 32000,
-      "price": 1380,
+      "price": 1328.4742899999999,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "ul3dqef",
@@ -213,45 +227,50 @@
       "date": "2026-11-15",
       "fuel": "K",
       "qty": 32000,
-      "price": 1380,
+      "price": 1328.4742899999999,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "fvlcaxw",
       "date": "2026-11-15",
       "fuel": "D",
       "qty": 32000,
-      "price": 1773,
+      "price": 1505.6308525,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "x9gl440",
       "date": "2026-11-20",
       "fuel": "K",
       "qty": 32000,
-      "price": 1380,
+      "price": 1328.4742899999999,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "fo57dpo",
       "date": "2026-11-20",
       "fuel": "D",
       "qty": 32000,
-      "price": 1773,
+      "price": 1505.6308525,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "dj1126k",
       "date": "2026-11-26",
       "fuel": "K",
       "qty": 32000,
-      "price": 1380,
+      "price": 1328.4742899999999,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      }
     ]
    },
@@ -277,36 +296,40 @@
       "date": "2026-11-03",
       "fuel": "D",
       "qty": 15979,
-      "price": 1773,
+      "price": 1575.9847850977974,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "13dvugo",
       "date": "2026-11-04",
       "fuel": "D",
       "qty": 19992,
-      "price": 1773,
+      "price": 1575.9847850977974,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "bu17jne",
       "date": "2026-11-09",
       "fuel": "D",
       "qty": 16006,
-      "price": 1773,
+      "price": 1575.9847850977974,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "o7fukj5",
       "date": "2026-11-18",
       "fuel": "D",
       "qty": 30000,
-      "price": 1773,
+      "price": 1575.9847850977974,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "adj1103",
@@ -321,18 +344,20 @@
       "date": "2026-11-25",
       "fuel": "D",
       "qty": 32000,
-      "price": 1773,
+      "price": 1575.9847850977974,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "cs1126d",
       "date": "2026-11-26",
       "fuel": "D",
       "qty": 28000,
-      "price": 1773,
+      "price": 1575.9847850977974,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      }
     ]
    },
@@ -359,99 +384,110 @@
       "date": "2026-11-01",
       "fuel": "D",
       "qty": 32000,
-      "price": 1773,
+      "price": 1721.5007718270551,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "fk9y45s",
       "date": "2026-11-10",
       "fuel": "K",
       "qty": 4000,
-      "price": 1380,
+      "price": 1327.5367899999999,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "mtpiy5l",
       "date": "2026-11-10",
       "fuel": "D",
       "qty": 20000,
-      "price": 1773,
+      "price": 1721.5007718270551,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "x4ucsoh",
       "date": "2026-11-14",
       "fuel": "D",
       "qty": 32000,
-      "price": 1773,
+      "price": 1721.5007718270551,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "vhs55jt",
       "date": "2026-11-17",
       "fuel": "D",
       "qty": 62000,
-      "price": 1773,
+      "price": 1721.5007718270551,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "sd4ampp",
       "date": "2026-11-19",
       "fuel": "D",
       "qty": 30000,
-      "price": 1773,
+      "price": 1721.5007718270551,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "lloygul",
       "date": "2026-11-24",
       "fuel": "D",
       "qty": 64147,
-      "price": 1773,
+      "price": 1721.5007718270551,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "ka6wft5",
       "date": "2026-11-25",
       "fuel": "D",
       "qty": 62000,
-      "price": 1773,
+      "price": 1721.5007718270551,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "i59c8vj",
       "date": "2026-11-26",
       "fuel": "D",
       "qty": 62000,
-      "price": 1773,
+      "price": 1721.5007718270551,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "sd1127d",
       "date": "2026-11-27",
       "fuel": "D",
       "qty": 30000,
-      "price": 1773,
+      "price": 1721.5007718270551,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      },
      {
       "id": "sd1129d",
       "date": "2026-11-29",
       "fuel": "D",
       "qty": 30000,
-      "price": 1773,
+      "price": 1721.5007718270551,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "수송내역서 v1.1 최종단가2"
      }
     ]
    }
