@@ -397,7 +397,8 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
   // opening: {K:{qty,price}, D:{qty,price}, G:{...}}
   // receipts: [{date, fuel, qty, price}]  (같은 날 여러 건 가능)
   // 규칙(기존 엑셀과 동일): 그날 입고를 먼저 가중평균으로 섞고 → 출고는 새 단가로 차감 → 증감은 수량만 반영
-  function computeLedger(days, opening, receipts, adjustments, nameMap) {
+  // pricing: 통합 단가를 쓸 때 { 유종: { 일자: { open, after } } } — 그날 시작 단가와 입고 반영 후 단가를 덮어씀
+  function computeLedger(days, opening, receipts, adjustments, nameMap, pricing) {
     const rows = [], issues = [];
     const state = {};
     for (const f of FUELS) state[f] = { qty: opening?.[f]?.qty ?? null, price: opening?.[f]?.price ?? null };
@@ -406,6 +407,8 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
         const inv = d.inv[f];
         if (state[f].qty == null && inv) state[f].qty = inv.prev; // 기초 미입력 시 원본 전일재고
         const open = { ...state[f] };
+        const pv = pricing?.[f]?.[d.date];
+        if (pv && pv.open != null) open.price = pv.open;
         if (d === days[0] && open.price == null && (open.qty || 0) > 0 && !state[f].warned) {
           issues.push({ date: d.date, fuel: f, type: 'open', msg: `${FUEL_NAME[f]} 기초단가 미입력 (기초재고 ${fmt(open.qty)}L)` });
           state[f].warned = true;
@@ -431,6 +434,7 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
           const denom = base + pQty;
           price = denom > 0 ? ((base * (open.price ?? 0)) + priced.reduce((a, x) => a + num(x.qty) * num(x.price), 0)) / denom : open.price;
         }
+        if (pv && pv.after != null) price = pv.after;
         const outs = d.outflows.filter((o) => o.fuel === f);
         const outQty = outs.reduce((a, o) => a + o.qty, 0);
         const close = base + inQty - outQty + adj;
@@ -448,6 +452,47 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
       }
     }
     return { rows, issues, closing: state };
+  }
+
+  // 여러 저장소를 한 재고로 보고 유종별 공통 복합단가 계산 (재고 수량은 저장소별 그대로)
+  // members: [{ days, opening:{f:{qty,price}}, receipts, adjustments }] — days가 없는 저장소도 보유 재고로 포함
+  // 반환: { [f]: { [date]: { open, after } } } 하루마다 세 곳 입고를 먼저 섞고 → 출고는 공통 단가
+  function computePoolPricing(members) {
+    const out = {};
+    for (const f of FUELS) {
+      let Q = 0, A = 0;
+      const ms = members.map((m) => ({ ...m, byDate: new Map((m.days || []).map((d) => [d.date, d])) }));
+      for (const m of ms) {
+        const first = m.days?.[0];
+        const q = m.opening?.[f]?.qty ?? (first?.inv[f] ? first.inv[f].prev ?? 0 : 0);
+        const pr = m.opening?.[f]?.price;
+        if (q) { Q += q; A += q * (pr ?? 0); }
+      }
+      const dates = [...new Set(ms.flatMap((m) => [...m.byDate.keys()]))].sort();
+      out[f] = {};
+      for (const dt of dates) {
+        const open = Q > 0 ? A / Q : null;
+        for (const m of ms) {
+          const d = m.byDate.get(dt); if (!d) continue;
+          const recs = (m.receipts || []).filter((x) => x.date === dt && x.fuel === f);
+          const recQty = recs.reduce((a, x) => a + num(x.qty), 0);
+          for (const x of recs) { const q = num(x.qty); if (num(x.price) > 0) { Q += q; A += q * num(x.price); } else { const pp = Q > 0 ? A / Q : 0; Q += q; A += q * pp; } }
+          const adj = num(m.adjustments?.[`${dt}|${f}`]);
+          const srcIn = d.inv[f]?.in ?? 0;
+          const pend = srcIn && srcIn - recQty - adj > 0.5 ? srcIn - recQty - adj : 0;
+          const neutral = adj + pend; // 수량만 반영, 단가 영향 없음
+          if (neutral) { const pp = Q > 0 ? A / Q : 0; Q += neutral; A += neutral * pp; }
+        }
+        const after = Q > 0 ? A / Q : open;
+        for (const m of ms) {
+          const d = m.byDate.get(dt); if (!d) continue;
+          const o = d.outflows.filter((x) => x.fuel === f).reduce((a, x) => a + x.qty, 0);
+          Q -= o; A -= o * (after ?? 0);
+        }
+        out[f][dt] = { open, after };
+      }
+    }
+    return out;
   }
 
   // 가장 많은 날짜가 속한 월만 사용 (원본에 전월 시트가 섞인 경우 대비)
@@ -491,7 +536,7 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
 
   function fmt(n) { return n == null ? '-' : Math.round(n).toLocaleString('ko-KR'); }
 
-  const api = { pickMonth, storageName, displayName, directName, cleanName, DIRECT, FUELS, FUEL_NAME, SITES, parseWorkbook, computeLedger, norm, num };
+  const api = { computePoolPricing, pickMonth, storageName, displayName, directName, cleanName, DIRECT, FUELS, FUEL_NAME, SITES, parseWorkbook, computeLedger, norm, num };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.StoreCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -556,11 +601,13 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
       const cap = ctx.cap[f] || 0;
       set(m.capR, { v: cap });
       // 이월재고: 첫 시트는 값, 이후는 전날 시트 참조 수식
-      const oq = ctx.open[f].qty, op = ctx.open[f].price;
+      const oq = ctx.open[f].qty;
+      const fo = ctx.fixOpen?.[f];
+      const op = fo != null ? fo : ctx.open[f].price; // 통합 단가: 그날 시작 단가를 값으로
       const kRow = f === 'K' ? 43 : 44;
       if (ctx.prev) {
         set(m.E, { f: `SUM('${ctx.prev}'!$K$${kRow}:$L$${kRow})`, v: oq });
-        set(m.G, { f: `SUM('${ctx.prev}'!$N$${kRow})`, v: op });
+        set(m.G, fo != null ? { v: op } : { f: `SUM('${ctx.prev}'!$N$${kRow})`, v: op });
       } else { set(m.E, { v: num(oq) }); set(m.G, { v: isErr(op) ? 0 : num(op) }); }
       set(m.F, { keepF: true, v: cap ? num(oq) / cap : ERR });
       // 출고내역 (16~22행, 7곳 초과분은 마지막 줄에 '기타')
@@ -600,9 +647,11 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
       set(m.inA, { keepF: true, v: o29 });
       const c36 = c29 + inQ;
       const e36 = isErr(g29) ? ERR : g29 + o29;
-      const g36 = isErr(e36) || !c36 ? ERR : e36 / c36;
+      let g36 = isErr(e36) || !c36 ? ERR : e36 / c36;
+      const fixed = ctx.fix?.[f];
+      if (fixed != null) g36 = fixed; // 통합 단가: 세 저장소 합산 단가를 값으로 기록
       const r2 = m.r36;
-      set(`C${r2}`, { keepF: true, v: c36 }); set(`E${r2}`, { keepF: true, v: e36 }); set(`G${r2}`, { keepF: true, v: g36 });
+      set(`C${r2}`, { keepF: true, v: c36 }); set(`E${r2}`, { keepF: true, v: e36 }); set(`G${r2}`, fixed != null ? { v: g36 } : { keepF: true, v: g36 });
       const adj = ctx.adj[f] || 0;
       set(m.adj, adj ? { v: adj } : {});
       const k43 = num(oq) - sumQ + inQ + adj;
@@ -650,7 +699,11 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
     let open = { K: { qty: num(opening.K?.qty), price: opening.K?.price ?? 0 }, D: { qty: num(opening.D?.qty), price: opening.D?.price ?? 0 } };
     const files = {}, checks = [];
     plan.forEach((p, i) => {
-      const r = buildSheet({ site, cap, prev: i ? plan[i - 1].name : null, open, out: p.out, inn: p.inn, adj: p.adj, selected: i === plan.length - 1, inbound: p.inbound });
+      const rowOf = (f) => L.rows.find((x) => x.date === p.date && x.fuel === f);
+      const fix = L.pooled ? Object.fromEntries(['K', 'D'].map((f) => [f, rowOf(f)?.price ?? null])) : null;
+      // 입고 시트는 그날 시작 통합 단가, 출고 시트는 입고 반영 후 통합 단가로 시작
+      const fixOpen = L.pooled ? Object.fromEntries(['K', 'D'].map((f) => [f, (p.inbound ? rowOf(f)?.openPrice : rowOf(f)?.price) ?? null])) : null;
+      const r = buildSheet({ site, cap, prev: i ? plan[i - 1].name : null, open, out: p.out, inn: p.inn, adj: p.adj, selected: i === plan.length - 1, inbound: p.inbound, fix, fixOpen });
       files[`xl/worksheets/sheet${i + 1}.xml`] = r.xml;
       open = r.close;
       if (p.last) checks.push({ date: p.date, close: r.close });
@@ -923,19 +976,22 @@ function loadParsed() {
   try { const v = localStorage.getItem(PARSED_KEY); if (v) state.store = JSON.parse(v); } catch { state.store = {}; }
 }
 
+// 통합 단가: 이 저장소들은 재고 수량은 각자, 복합단가는 함께 계산 (이 달부터)
+const POOL = { sites: ['침산', '단지', '신도시'], from: '2026-11' };
 function recompute() {
   state.ledgers = {}; state.openInfo = {};
   if (!state.month) return;
-  for (const site of SITES) {
-    const months = Object.keys(state.store[site] || {}).sort();
-    let prevClose = null, prevM = null;
-    for (const m of months) {
-      if (m > state.month) break;
-      const p = state.store[site][m];
+  const months = allMonths().filter((m) => m <= state.month);
+  const prevClose = {}, prevM = {};
+  for (const m of months) {
+    const inputs = {};
+    for (const site of SITES) {
+      const p = state.store[site]?.[m];
+      if (!p) continue;
       if (p.source === 'history') {
         const rows = p.rows.map((r) => ({ ...r, outflows: r.outflows.map((o) => ({ ...o, name: C.displayName(state.cfg.nameMap, o.rawName) })) }));
         const closing = {}; C.FUELS.forEach((f) => (closing[f] = p.closing?.[f] || { qty: 0, price: null }));
-        prevClose = closing; prevM = m;
+        prevClose[site] = closing; prevM[site] = m;
         if (m !== state.month) continue;
         const active = C.FUELS.filter((f) => rows.some((r) => r.fuel === f && (r.openQty || r.inQty || r.outQty || r.closeQty)));
         state.ledgers[site] = { rows, issues: [], closing, active, days: p.days, opening: p.opening || {}, history: true };
@@ -947,7 +1003,7 @@ function recompute() {
       const adj = {};
       mc.entries.filter((e) => e.type === 'adj').forEach((e) => { const k = `${e.date}|${e.fuel}`; adj[k] = (adj[k] || 0) + (+e.qty || 0); });
       // 기초값: 직접 넣은 값 → 없으면 바로 전월 마감 자동
-      const carry = prevM && prevM === prevMonth(m) ? prevClose : null;
+      const carry = prevM[site] && prevM[site] === prevMonth(m) ? prevClose[site] : null;
       const opening = {}, info = {};
       for (const f of C.FUELS) {
         const o = mc.opening[f] || {};
@@ -955,13 +1011,40 @@ function recompute() {
         opening[f] = { qty: o.qty ?? c?.qty ?? null, price: o.price ?? c?.price ?? null };
         info[f] = { auto: o.qty == null && o.price == null && !!c, src: o.price != null ? (o.priceSrc || '직접 입력') : c?.price != null ? '전월 마감 자동' : '' };
       }
-      const L = C.computeLedger(p.days, opening, receipts, adj, state.cfg.nameMap);
-      prevClose = L.closing; prevM = m;
+      inputs[site] = { p, receipts, adj, opening, info };
+    }
+    // 통합 단가 계산 (자료가 없는 통합 저장소도 보유 재고로 포함)
+    let pricing = null;
+    if (m >= POOL.from && POOL.sites.some((s) => inputs[s])) {
+      const members = POOL.sites.map((s) => inputs[s]
+        ? { days: inputs[s].p.days, opening: inputs[s].opening, receipts: inputs[s].receipts, adjustments: inputs[s].adj }
+        : (prevClose[s] && prevM[s] === prevMonth(m) ? { days: [], opening: prevClose[s] } : null)).filter(Boolean);
+      pricing = C.computePoolPricing(members);
+    }
+    const poolEnd = {};
+    if (pricing) for (const f of C.FUELS) { const ds = Object.keys(pricing[f] || {}).sort(); poolEnd[f] = ds.length ? pricing[f][ds.at(-1)].after : null; }
+    for (const [site, x] of Object.entries(inputs)) {
+      const pooled = !!pricing && POOL.sites.includes(site);
+      const L = C.computeLedger(x.p.days, x.opening, x.receipts, x.adj, state.cfg.nameMap, pooled ? pricing : null);
+      if (pooled) for (const f of C.FUELS) if (poolEnd[f] != null) L.closing[f] = { ...L.closing[f], price: poolEnd[f] };
+      prevClose[site] = L.closing; prevM[site] = m;
       if (m !== state.month) continue;
-      // 유종 표시 여부: 재고·입출고가 하나라도 있으면
       const active = C.FUELS.filter((f) => L.rows.some((r) => r.fuel === f && (r.openQty || r.inQty || r.outQty || r.closeQty)));
-      state.ledgers[site] = { ...L, active, days: p.days, opening };
+      let opening = x.opening, info = x.info;
+      if (pooled) {
+        const d0 = x.p.days[0]?.date;
+        opening = Object.fromEntries(C.FUELS.map((f) => [f, { qty: x.opening[f]?.qty, price: pricing[f]?.[d0]?.open ?? x.opening[f]?.price, ownPrice: x.opening[f]?.price }]));
+        info = Object.fromEntries(C.FUELS.map((f) => [f, { ...x.info[f], src: `통합 단가 (${POOL.sites.join('·')})` }]));
+      }
+      state.ledgers[site] = { ...L, active, days: x.p.days, opening, pooled };
       state.openInfo[site] = info;
+    }
+    // 이 달 자료가 없는 통합 저장소: 보유 재고 단가를 월말 통합 단가로 갱신해 다음 달로 이월
+    if (pricing) for (const s of POOL.sites) {
+      if (inputs[s] || !(prevClose[s] && prevM[s] === prevMonth(m))) continue;
+      const cl = {};
+      for (const f of C.FUELS) cl[f] = { ...prevClose[s][f], price: poolEnd[f] ?? prevClose[s][f]?.price };
+      prevClose[s] = cl; prevM[s] = m;
     }
   }
 }
@@ -1069,7 +1152,8 @@ function dashBody() {
     const c = issueCount(s);
     const fuels = L.active.length ? L.active : ['K', 'D'];
     const rowsHTML = fuels.map((f) => {
-      const r = L.rows.filter((x) => x.fuel === f).at(-1);
+      const r0 = L.rows.filter((x) => x.fuel === f).at(-1);
+      const r = L.pooled ? { ...r0, price: L.closing[f]?.price ?? r0.price } : r0;
       const cap = state.cfg.capacity[s]?.[f] || 0;
       const rate = pct(r.closeQty, cap);
       const w = Math.max(0, Math.min(100, rate ?? 0));
@@ -1102,8 +1186,10 @@ function dashBody() {
   const issueBlock = allIssues.length
     ? `<section class="panel issue-panel"><h2>⚠ 확인 필요 ${allIssues.length}건</h2><p class="sub">⚠ 입력: 사입단가·기초단가 등 비어 있는 값 · ! 대조: 계산재고와 원본 금일재고 차이</p>${issues}</section>`
     : `<div class="all-ok"><span class="badge ok">✓ 확인할 항목 없음</span> 사입단가·기초단가가 모두 입력돼 있고, 계산재고가 원본 금일재고와 일치합니다.</div>`;
+  const pooledSites = sitesLoaded.filter((s) => state.ledgers[s].pooled);
+  const poolNote = pooledSites.length ? `<div class="all-ok"><span class="badge ok">통합 단가</span> ${POOL.sites.join('·')}는 재고는 저장소별로, 복합단가는 세 곳 합산으로 함께 계산합니다(${POOL.from.replace('-', '년 ')}월부터). 안동북부는 따로 계산합니다.</div>` : '';
   return `
-    ${issueBlock}
+    ${issueBlock}${poolNote}
     <section class="kpis" style="margin-bottom:16px">${cards}</section>
     <div class="chart-row">
       <section class="panel"><h2>마감재고 추이</h2><p class="sub">일별 마감재고(L). 점에 마우스를 올리면 수치가 보입니다.</p>${legend}<div class="charts" id="chInv">${charts}</div></section>
@@ -1289,8 +1375,8 @@ function openingBox(site, L) {
     const need = (o.qty || 0) > 0 && !(o.price > 0);
     return `<div class="ob-item"><span class="inline"><span class="dot" style="background:${FUEL_VAR[f]}"></span><b>${FUEL_NAME[f]}</b></span>
       <label>기초재고 <input type="number" data-open="${site}|${f}|qty" value="${o.qty ?? ''}" aria-label="${FUEL_NAME[f]} 기초재고">L</label>
-      <label>기초단가 <input type="number" step="0.0001" data-open="${site}|${f}|price" value="${o.price ?? ''}" class="${need ? 'need' : ''}" placeholder="원/L" aria-label="${FUEL_NAME[f]} 기초단가">원</label>
-      <span class="hint">${need ? '<span class="badge crit">⚠ 기초단가를 입력하세요</span>' : esc(o.priceSrc || (o.price > 0 ? '직접 입력' : ''))}</span></div>`;
+      <label>기초단가 <input type="number" step="0.0001" data-open="${site}|${f}|price" value="${o.ownPrice ?? o.price ?? ''}" class="${need ? 'need' : ''}" placeholder="원/L" aria-label="${FUEL_NAME[f]} 기초단가">원</label>
+      <span class="hint">${need ? '<span class="badge crit">⚠ 기초단가를 입력하세요</span>' : L.pooled ? `<span class="badge ok">통합 단가</span> 세 저장소 합산 시작 단가 <b>${fmtP(o.price)}</b>원` : esc(o.priceSrc || (o.price > 0 ? '직접 입력' : ''))}</span></div>`;
   }).join('');
   if (L.history) return `<div class="openbox"><div class="ob-title">${state.month.replace('-', '년 ')}월 기초값 <span class="hint">(기존 관리파일 기준, 수정 불가)</span></div>${(fuels.length ? fuels : ['K', 'D']).map((f) => `<div class="ob-item"><span class="inline"><span class="dot" style="background:${FUEL_VAR[f]}"></span><b>${FUEL_NAME[f]}</b></span><span>기초재고 <b>${fmt(eff[f]?.qty)}</b>L</span><span>기초단가 <b>${fmtP(eff[f]?.price)}</b>원</span></div>`).join('')}</div>`;
   return `<div class="openbox"><div class="ob-title">${state.month.replace('-', '년 ')}월 기초값 <span class="hint">(전월 말 재고와 복합단가. 전월 자료가 있으면 자동으로 이어받고, 직접 넣으면 그 값을 씀)</span></div>${cells}</div>`;
@@ -1575,7 +1661,7 @@ $('#btnLegacy').onclick = async () => {
     const L = state.ledgers[s];
     const mc = monthCfg(s);
     window.__nameMap = state.cfg.nameMap; // 원래 양식에는 저장소 파일 이름(직영은 짧은 이름)
-    const out = LegacyXL.buildWorkbook(s, L, L.opening || mc.opening, state.cfg.capacity[s] || {});
+    const out = LegacyXL.buildWorkbook(s, L, L.pooled ? Object.fromEntries(C.FUELS.map((f) => [f, { qty: L.opening[f]?.qty, price: L.opening[f]?.price }])) : (L.opening || mc.opening), state.cfg.capacity[s] || {});
     download(`★저장소복합단가_${s}_${yymm}.xlsx`, new Blob([out.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     await new Promise((r) => setTimeout(r, 700)); // 브라우저가 연속 다운로드를 막지 않도록 간격
   }
@@ -1696,7 +1782,8 @@ $('#btnExcel').onclick = () => {
       const L = state.ledgers[s];
       const first = sh.rows.length;
       L.active.forEach((f, i) => {
-        const rs = L.rows.filter((r) => r.fuel === f); const r = rs.at(-1);
+        const rs = L.rows.filter((r) => r.fuel === f); const r0 = rs.at(-1);
+        const r = L.pooled ? { ...r0, price: L.closing[f]?.price ?? r0.price, closeAmt: r0.closeQty * (L.closing[f]?.price ?? r0.price) } : r0;
         const cap = state.cfg.capacity[s]?.[f] || 0;
         const iss = L.issues.filter((x) => x.fuel === f).length;
         sh.add([t(i === 0 ? s : '', { bold: true }), t(FUEL_NAME[f]), dd(r.date), n(r.closeQty, Z.L, { bold: true }), n(cap || null, Z.L), n(cap ? r.closeQty / cap : null, Z.R), n(r.price, Z.P, { bold: true }), n(r.closeAmt, Z.W), n(sumBy(rs, (x) => x.inQty), Z.L), n(sumBy(rs, (x) => x.outQty), Z.L), n(sumBy(rs, (x) => x.outAmt), Z.W), n(iss, Z.N, iss ? { color: 'C62F2F', bold: true } : {})], 20);
