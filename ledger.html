@@ -701,17 +701,17 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
     }
     for (const d of L.days) {
       const rows = { K: L.rows.find((r) => r.date === d.date && r.fuel === 'K'), D: L.rows.find((r) => r.date === d.date && r.fuel === 'D') };
-      const inn = {}, out = {}, adj = {}, inc = {};
-      let hasIn = false, hasOut = false, hasAdj = false, hasInc = false;
+      const inn = {}, out = {}, adj = {};
+      let hasIn = false, hasOut = false, hasAdj = false;
       for (const f of ['K', 'D']) {
         const r = rows[f]; if (!r) continue;
         const rec = r.receipts.filter((x) => +x.qty);
         if (rec.length) {
+          // 입고 시트의 사입단가는 inc 보전을 뺀 적용단가 (예전 파일과 같이 단가 자체에 녹임 — 시트에서 재고금액을 따로 빼지 않음)
+          const ep = (x) => (x.eff != null ? +x.eff : +x.price || 0);
           const q = rec.reduce((a, x) => a + +x.qty, 0);
-          const amt = rec.reduce((a, x) => a + +x.qty * (+x.price || 0), 0); // 사입단가(inc 전) 기준
-          inn[f] = { qty: q, price: q ? amt / q : 0, f: rec.length > 1 ? `(${rec.map((x) => `${+x.qty}*${+x.price || 0}`).join('+')})/(${rec.map((x) => +x.qty).join('+')})` : null };
-          const ic = rec.reduce((a, x) => a + num(+x.inc), 0);
-          if (ic) { inc[f] = ic; hasInc = true; }
+          const amt = rec.reduce((a, x) => a + +x.qty * ep(x), 0);
+          inn[f] = { qty: q, price: q ? amt / q : 0, f: rec.length > 1 ? `(${rec.map((x) => `${+x.qty}*${ep(x)}`).join('+')})/(${rec.map((x) => +x.qty).join('+')})` : null };
           hasIn = true;
         }
         const m = new Map();
@@ -721,7 +721,7 @@ input.need { border-color: var(--crit); background: var(--crit-soft); }
         if (r.adj) { adj[f] = r.adj; hasAdj = true; }
       }
       const md = d.date.slice(5, 7) + d.date.slice(8, 10);
-      if (hasIn) sheets.push({ name: `${md} (입고)`, out: {}, inn, adj: hasOut ? {} : adj, date: d.date, last: !hasOut, inbound: true, inc: hasInc ? inc : null, incLabel: hasInc ? `${mon}월 inc 입고보전` : null });
+      if (hasIn) sheets.push({ name: `${md} (입고)`, out: {}, inn, adj: hasOut ? {} : adj, date: d.date, last: !hasOut, inbound: true });
       if (hasOut || (hasAdj && !hasIn)) sheets.push({ name: md, out, inn: {}, adj, date: d.date, last: true });
     }
     return sheets;
