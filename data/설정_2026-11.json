@@ -552,6 +552,21 @@
       "auto": false
      }
     ]
+   },
+   "침산": {
+    "opening": {},
+    "entries": [
+     {
+      "id": "adj1204cs",
+      "date": "2026-12-04",
+      "fuel": "D",
+      "qty": 117,
+      "price": null,
+      "type": "adj",
+      "auto": false,
+      "note": "11월 말 실재고 차이(누계증감 +117) — 12월 원본 전일재고 155,170에 맞춤"
+     }
+    ]
    }
   }
  },
