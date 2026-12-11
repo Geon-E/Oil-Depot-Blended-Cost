@@ -549,7 +549,28 @@
       "qty": 30000,
       "price": 1773,
       "type": "buy",
-      "auto": false
+      "auto": false,
+      "note": "임시 단가 (12월 수송내역서 오기 전)"
+     },
+     {
+      "id": "t1204d신",
+      "date": "2026-12-04",
+      "fuel": "D",
+      "qty": 30000,
+      "price": 1773,
+      "type": "buy",
+      "auto": false,
+      "note": "임시 단가 (12월 수송내역서 오기 전)"
+     },
+     {
+      "id": "t1205d신",
+      "date": "2026-12-05",
+      "fuel": "D",
+      "qty": 32042,
+      "price": 1773,
+      "type": "buy",
+      "auto": false,
+      "note": "임시 단가 (12월 수송내역서 오기 전)"
      }
     ]
    },
@@ -565,6 +586,56 @@
       "type": "adj",
       "auto": false,
       "note": "11월 말 실재고 차이(누계증감 +117) — 12월 원본 전일재고 155,170에 맞춤"
+     },
+     {
+      "id": "t1210d침",
+      "date": "2026-12-10",
+      "fuel": "D",
+      "qty": 28031,
+      "price": 1773,
+      "type": "buy",
+      "auto": false,
+      "note": "임시 단가 (12월 수송내역서 오기 전)"
+     }
+    ]
+   },
+   "단지": {
+    "opening": {},
+    "entries": [
+     {
+      "id": "t1205k단",
+      "date": "2026-12-05",
+      "fuel": "K",
+      "qty": 16000,
+      "price": 1380,
+      "type": "buy",
+      "auto": false,
+      "note": "임시 단가 (12월 수송내역서 오기 전)"
+     },
+     {
+      "id": "t1205d단",
+      "date": "2026-12-05",
+      "fuel": "D",
+      "qty": 16000,
+      "price": 1773,
+      "type": "buy",
+      "auto": false,
+      "note": "임시 단가 (12월 수송내역서 오기 전)"
+     }
+    ]
+   },
+   "안동북부": {
+    "opening": {},
+    "entries": [
+     {
+      "id": "t1202k안",
+      "date": "2026-12-02",
+      "fuel": "K",
+      "qty": 32000,
+      "price": 1380,
+      "type": "buy",
+      "auto": false,
+      "note": "임시 단가 (12월 수송내역서 오기 전)"
      }
     ]
    }
