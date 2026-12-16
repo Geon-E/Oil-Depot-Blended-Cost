@@ -571,6 +571,16 @@
       "type": "buy",
       "auto": false,
       "note": "임시 단가 (12월 수송내역서 오기 전)"
+     },
+     {
+      "id": "t1211d신",
+      "date": "2026-12-11",
+      "fuel": "D",
+      "qty": 16112,
+      "price": 1773,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
      }
     ]
    },
@@ -621,6 +631,26 @@
       "type": "buy",
       "auto": false,
       "note": "임시 단가 (12월 수송내역서 오기 전)"
+     },
+     {
+      "id": "t1214k단",
+      "date": "2026-12-14",
+      "fuel": "K",
+      "qty": 16000,
+      "price": 1320,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
+     },
+     {
+      "id": "t1214d단",
+      "date": "2026-12-14",
+      "fuel": "D",
+      "qty": 16000,
+      "price": 1713,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
      }
     ]
    },
@@ -636,6 +666,26 @@
       "type": "buy",
       "auto": false,
       "note": "임시 단가 (12월 수송내역서 오기 전)"
+     },
+     {
+      "id": "t1209k안",
+      "date": "2026-12-09",
+      "fuel": "K",
+      "qty": 24000,
+      "price": 1380,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
+     },
+     {
+      "id": "t1209d안",
+      "date": "2026-12-09",
+      "fuel": "D",
+      "qty": 8000,
+      "price": 1773,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
      }
     ]
    }
