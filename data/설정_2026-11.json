@@ -646,8 +646,18 @@
       "id": "t1214d단",
       "date": "2026-12-14",
       "fuel": "D",
-      "qty": 16000,
+      "qty": 44000,
       "price": 1713,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
+     },
+     {
+      "id": "t1215k단",
+      "date": "2026-12-15",
+      "fuel": "K",
+      "qty": 32000,
+      "price": 1320,
       "type": "buy",
       "auto": false,
       "note": "가단가"
