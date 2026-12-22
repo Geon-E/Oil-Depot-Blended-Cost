@@ -591,6 +591,66 @@
       "type": "buy",
       "auto": false,
       "note": "가단가 (상주이룸 입고 → 동양 출고)"
+     },
+     {
+      "id": "t1218d신",
+      "date": "2026-12-18",
+      "fuel": "D",
+      "qty": 28115,
+      "price": 1713,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
+     },
+     {
+      "id": "t1219d신",
+      "date": "2026-12-19",
+      "fuel": "D",
+      "qty": 28000,
+      "price": 1713,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
+     },
+     {
+      "id": "t1220d신",
+      "date": "2026-12-20",
+      "fuel": "D",
+      "qty": 28000,
+      "price": 1713,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
+     },
+     {
+      "id": "t1221d신",
+      "date": "2026-12-21",
+      "fuel": "D",
+      "qty": 48078,
+      "price": 1713,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
+     },
+     {
+      "id": "t1222k신",
+      "date": "2026-12-22",
+      "fuel": "K",
+      "qty": 4000,
+      "price": 1320,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
+     },
+     {
+      "id": "t1222d신",
+      "date": "2026-12-22",
+      "fuel": "D",
+      "qty": 24000,
+      "price": 1713,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
      }
     ]
    },
@@ -616,6 +676,16 @@
       "type": "buy",
       "auto": false,
       "note": "임시 단가 (12월 수송내역서 오기 전)"
+     },
+     {
+      "id": "t1219d침",
+      "date": "2026-12-19",
+      "fuel": "D",
+      "qty": 48154,
+      "price": 1713,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
      }
     ]
    },
@@ -681,6 +751,36 @@
       "type": "buy",
       "auto": false,
       "note": "가단가 (강변주유소 직송, 원본 12/16 입고 28,000)"
+     },
+     {
+      "id": "t1218k단",
+      "date": "2026-12-18",
+      "fuel": "K",
+      "qty": 575,
+      "price": 1320,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
+     },
+     {
+      "id": "t1218d단",
+      "date": "2026-12-18",
+      "fuel": "D",
+      "qty": 24000,
+      "price": 1713,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
+     },
+     {
+      "id": "t1219d단",
+      "date": "2026-12-19",
+      "fuel": "D",
+      "qty": 32000,
+      "price": 1713,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
      }
     ]
    },
@@ -716,6 +816,26 @@
       "type": "buy",
       "auto": false,
       "note": "가단가"
+     },
+     {
+      "id": "t1217k안",
+      "date": "2026-12-17",
+      "fuel": "K",
+      "qty": 24000,
+      "price": 1320,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
+     },
+     {
+      "id": "t1217d안",
+      "date": "2026-12-17",
+      "fuel": "D",
+      "qty": 8000,
+      "price": 1713,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
      }
     ]
    }
@@ -747,26 +867,5 @@
    "K": 1320,
    "note": "12/12부터 가단가"
   }
- ],
- "manualDays": {
-  "2026-12": {
-   "신도시": [
-    {
-     "date": "2026-12-16",
-     "note": "입·출하도매 내역 기준 (출하장 오기 전 임시)",
-     "in": {
-      "D": 32000
-     },
-     "outflows": [
-      {
-       "fuel": "D",
-       "rawName": "동양",
-       "code": "310/2866",
-       "qty": 32000
-      }
-     ]
-    }
-   ]
-  }
- }
+ ]
 }
