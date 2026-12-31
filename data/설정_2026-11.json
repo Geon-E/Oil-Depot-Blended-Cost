@@ -746,6 +746,16 @@
       "type": "buy",
       "auto": false,
       "note": "가단가"
+     },
+     {
+      "id": "t1229d침",
+      "date": "2026-12-29",
+      "fuel": "D",
+      "qty": 60317,
+      "price": 1713,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
      }
     ]
    },
@@ -876,6 +886,36 @@
       "date": "2026-12-26",
       "fuel": "D",
       "qty": 16000,
+      "price": 1713,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
+     },
+     {
+      "id": "t1229d단",
+      "date": "2026-12-29",
+      "fuel": "D",
+      "qty": 32000,
+      "price": 1713,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
+     },
+     {
+      "id": "t1230k단",
+      "date": "2026-12-30",
+      "fuel": "K",
+      "qty": 16000,
+      "price": 1320,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
+     },
+     {
+      "id": "t1230d단",
+      "date": "2026-12-30",
+      "fuel": "D",
+      "qty": 36000,
       "price": 1713,
       "type": "buy",
       "auto": false,
