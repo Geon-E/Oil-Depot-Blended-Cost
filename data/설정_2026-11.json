@@ -756,6 +756,16 @@
       "type": "buy",
       "auto": false,
       "note": "가단가"
+     },
+     {
+      "id": "t1230d침",
+      "date": "2026-12-30",
+      "fuel": "D",
+      "qty": 28000,
+      "price": 1713,
+      "type": "buy",
+      "auto": false,
+      "note": "가단가"
      }
     ]
    },
